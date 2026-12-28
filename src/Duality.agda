@@ -7,6 +7,8 @@ open import Data.Nat hiding (compare)
 open import Data.Nat.Properties
 open import Data.Fin hiding (_+_)
 open import Data.Product
+open import Data.Vec using (Vec; []; _∷_)
+open import Data.Vec.Relation.Binary.Pointwise.Inductive using (Pointwise; []; _∷_)
 
 open import Function
 
@@ -42,6 +44,7 @@ open IND hiding (_≈_ ; _≈'_ ; ≈-refl ; ≈'-refl ; ≈ᵗ-refl)
 ind2coiT : IND.Type 0 → COI.Type
 ind2coiS : IND.SType 0 → COI.SType
 ind2coiG : IND.GType 0 → COI.STypeF COI.SType
+ind2coiV : (m : ℕ) → (Fin m → IND.SType 0) → Vec COI.SType m
 
 ind2coiT TUnit = TUnit
 ind2coiT TInt = TInt
@@ -50,8 +53,11 @@ ind2coiT (TFun it it₁) = TFun (ind2coiT it) (ind2coiT it₁)
 ind2coiT (TChan st) = TChan (ind2coiS st)
 
 ind2coiG (transmit d t ist) = transmit d (ind2coiT t) (ind2coiS ist)
-ind2coiG (choice d m alt) = choice d m (ind2coiS ∘ alt)
+ind2coiG (choice d m alt) = choice d (ind2coiV m alt)
 ind2coiG end = end
+
+ind2coiV zero alt = []
+ind2coiV (suc m) alt = ind2coiS (alt zero) ∷ ind2coiV m (alt ∘ suc)
 
 SType.force (ind2coiS (gdd gst)) = ind2coiG gst
 SType.force (ind2coiS (rec gst)) = ind2coiG (st-substG gst zero (rec gst))
@@ -229,6 +235,8 @@ dual-compatibleS : (ist : IND.SType 0) →
   COI.dual (ind2coiS ist) ≈ ind2coiS (IND.dualS ist)
 dual-compatibleG : (gst : IND.GType 0) →
   COI.dualF (ind2coiG gst) ≈' ind2coiG (IND.dualG gst)
+dual-compatibleV : (m : ℕ) (alt : Fin m → IND.SType 0) →
+  Pointwise COI.Equiv (COI.dualV (ind2coiV m alt)) (ind2coiV m (IND.dualS ∘ alt))
 
 Equiv.force (dual-compatibleS (gdd gst)) = dual-compatibleG gst
 Equiv.force (dual-compatibleS (rec gst))
@@ -236,5 +244,8 @@ Equiv.force (dual-compatibleS (rec gst))
           | dual-lemmaG gst zero (rec gst) = dual-compatibleG (st-substG gst zero (rec gst)) 
 
 dual-compatibleG (transmit d t s) = eq-transmit (dual-dir d) ≈ᵗ-refl (dual-compatibleS s)
-dual-compatibleG (choice d m alt) = eq-choice (dual-dir d) (dual-compatibleS ∘ alt)
+dual-compatibleG (choice d m alt) = eq-choice (dual-dir d) (dual-compatibleV m alt)
 dual-compatibleG end = eq-end
+
+dual-compatibleV zero alt = []
+dual-compatibleV (suc m) alt = dual-compatibleS (alt zero) ∷ dual-compatibleV m (alt ∘ suc)

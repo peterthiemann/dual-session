@@ -1,7 +1,8 @@
 {-# OPTIONS --rewriting --guardedness #-}
 module STypeCongruence where
 
-open import Data.Fin
+open import Data.Vec using (Vec)
+open import Data.Vec.Relation.Binary.Pointwise.Inductive using (Pointwise)
 
 open import Duality
 
@@ -48,7 +49,7 @@ apply-hole-S (transmit-t d th S₁) S = delay (transmit d (apply-hole-T th S) S�
 ≈-cong-transmit-t : ∀ {d T₁ T₂ S} → T₁ ≈ᵗ T₂ → transmit d T₁ S ≈' transmit d T₂ S
 ≈-cong-transmit-t T1≈T2 = eq-transmit _ T1≈T2 ≈-refl
 
-≈-cong-choice : ∀ {d m alt₁ alt₂} → ((i : Fin m) → alt₁ i ≈ alt₂ i) → choice d m alt₁ ≈' choice d m alt₂
+≈-cong-choice : ∀ {d m} {alt₁ alt₂ : Vec SType m} → Pointwise COI.Equiv alt₁ alt₂ → choice d alt₁ ≈' choice d alt₂
 ≈-cong-choice f = eq-choice _ f
 
 -- full congruences

@@ -1,12 +1,15 @@
-{-# OPTIONS --rewriting --guardedness #-}
+{-# OPTIONS --safe --guardedness #-}
 module Examples where
 
 open import Data.Bool using (Bool; true; false)
-open import Data.Fin using (Fin; zero; suc; punchOut) renaming (_≟_ to _≟Fin_)
+open import Data.Fin using (Fin; zero; suc)
+open import Data.Bool.Properties using (not-¬)
 import Data.Nat as Nat
 open import Function using (id; _∘_)
+open import Data.Vec using (Vec; []; _∷_)
+import Data.Vec.Functional as VF using (insertAt)
+open import Data.Vec.Relation.Binary.Pointwise.Inductive using ([]; _∷_)
 open import Relation.Binary.PropositionalEquality using (_≡_; _≢_; refl; cong)
-open import Relation.Nullary using (yes; no)
 
 open import Types.Direction
 import Types.IND1 as IND
@@ -15,11 +18,12 @@ import Types.Tail1 as Tail
 import Conversion as Conv
 import ConversionCompletenessCounterexample as ConvCE
 import MessageClosure as MC
-import DualStopAtMu as Stop
+import LazyDuality as Lazy
+import LazyDualSoundness as LDS
 
 private
   variable
-    n : Nat.ℕ
+    n k : Nat.ℕ
 
 ----------------------------------------------------------------------
 -- Message-closure examples extracted from the legacy Krause development.
@@ -60,27 +64,59 @@ nested-self-closure :
 nested-self-closure = refl
 
 ----------------------------------------------------------------------
--- Stopped-duality examples extracted from the stopped-duality branch.
+-- Lazy-duality examples.
 
-stopped-send-end :
-  Stop.dualS Stop.send-end ≡ IND.gdd (IND.transmit RCV IND.TInt (IND.gdd IND.end))
-stopped-send-end = Stop.send-end-dual
+lazy-send-end :
+  Lazy.dualS Lazy.send-end ≡ IND.gdd (IND.transmit RCV IND.TInt (IND.gdd IND.end))
+lazy-send-end = Lazy.send-end-dual
 
-stopped-offer-two :
-  Stop.dualS Stop.offer-two ≡
-  IND.gdd (IND.choice SND 2 (Stop.dualS ∘ Stop.offer-two-alt))
-stopped-offer-two = Stop.offer-two-dual
+lazy-offer-two :
+  Lazy.dualS Lazy.offer-two ≡
+  IND.gdd (IND.choice SND (Lazy.dualV Lazy.offer-two-alt))
+lazy-offer-two = Lazy.offer-two-dual
 
-stopped-bh :
-  Stop.dualS Stop.bh-shape ≡
-  Stop.dualS (IND.rec (IND.transmit RCV (IND.TChan (IND.var zero)) (IND.var zero)))
-stopped-bh = Stop.bh-stops-at-μ
+lazy-bh :
+  Lazy.dualS Lazy.bh-shape ≡
+  IND.suspended Lazy.bh-shape
+lazy-bh = Lazy.bh-stops-at-μ
 
-stopped-bh-body :
-  Stop.dualG {n = Nat.suc Nat.zero}
+lazy-bh-body :
+  Lazy.dualG {n = Nat.suc Nat.zero}
     (IND.transmit RCV (IND.TChan (IND.var zero)) (IND.var zero)) ≡
-  IND.transmit SND (IND.TChan (IND.var zero)) (Stop.dualS {n = Nat.suc Nat.zero} (IND.var zero))
-stopped-bh-body = Stop.bh-body-dual
+  IND.transmit SND (IND.TChan (IND.var zero)) (Lazy.dualS {n = Nat.suc Nat.zero} (IND.var zero))
+lazy-bh-body = Lazy.bh-body-dual
+
+----------------------------------------------------------------------
+-- Regression checks for finite branch vectors, including recursive choices.
+
+module VectorChoiceExamples where
+  offer-loop : IND.SType 0
+  offer-loop = IND.rec (IND.choice RCV (IND.var zero ∷ IND.gdd IND.end ∷ []))
+
+  select-loop : IND.SType 0
+  select-loop = IND.rec (IND.choice SND (IND.var zero ∷ IND.gdd IND.end ∷ []))
+
+  offer-unroll :
+    Conv.ConvS offer-loop (IND.gdd (IND.choice RCV (offer-loop ∷ IND.gdd IND.end ∷ [])))
+  offer-unroll = Conv.conv-unroll
+
+  offer-dual-select : offer-loop Lazy.⊥ld select-loop
+  Lazy.LazyDual.observe offer-dual-select =
+    Lazy.ld-choice COI.dual-rs (offer-dual-select ∷ Lazy.end-⊥ld-end ∷ [])
+
+  offer-dual-select-coi : Conv.semS offer-loop COI.⊥ Conv.semS select-loop
+  offer-dual-select-coi = LDS.ld-sound offer-dual-select
+
+  offer-involution : offer-loop IND.≈ offer-loop
+  offer-involution = Lazy.⊥ld-inv offer-dual-select (Lazy.⊥ld-symm offer-dual-select)
+
+  empty-offer-dual :
+    IND.gdd (IND.choice RCV []) Lazy.⊥ld IND.gdd (IND.choice SND [])
+  Lazy.LazyDual.observe empty-offer-dual = Lazy.ld-choice COI.dual-rs []
+
+  empty-conversion :
+    Conv.ConvS {n = 0} (IND.gdd (IND.choice RCV [])) (IND.gdd (IND.choice RCV []))
+  empty-conversion = Conv.conv-choice []
 
 ----------------------------------------------------------------------
 -- Counterexample to the converse of conversion soundness.
@@ -101,8 +137,8 @@ module ConversionCounterexample where
 
   dual-recv-loop-step :
     Conv.ConvS
-      (Stop.dualS recv-loop)
-      (IND.gdd (IND.transmit SND IND.TUnit (Stop.dualS recv-loop)))
+      (Lazy.dualS recv-loop)
+      (IND.gdd (IND.transmit SND IND.TUnit (Lazy.dualS recv-loop)))
   dual-recv-loop-step = ConvCE.dual-recv-loop-step
 
   send-loop2-step :
@@ -114,8 +150,8 @@ module ConversionCounterexample where
   send-loop2-step = ConvCE.send-loop₂-step
 
   recv-loop-dual-send-loop2 :
-    recv-loop Stop.⊥sd send-loop2
-  recv-loop-dual-send-loop2 = ConvCE.recv-loop⊥sd-send-loop₂
+    recv-loop Lazy.⊥ld send-loop2
+  recv-loop-dual-send-loop2 = ConvCE.recv-loop⊥ld-send-loop₂
 
   recv-loop-dual-send-loop2-coi :
     Conv.semS recv-loop COI.⊥ Conv.semS send-loop2
@@ -127,9 +163,7 @@ module ConversionCounterexample where
 module SubstitutionDualCounterexample where
 
   singleSub : Fin (Nat.suc n) → IND.SType n → IND.Sub (Nat.suc n) n
-  singleSub i s x with i ≟Fin x
-  ... | yes refl = s
-  ... | no i≢x = IND.var (punchOut i≢x)
+  singleSub i s = VF.insertAt IND.var i s
 
   subst1S : Fin (Nat.suc n) → IND.SType n → IND.SType (Nat.suc n) → IND.SType n
   subst1S i s = IND.substS (singleSub i s)
@@ -143,18 +177,23 @@ module SubstitutionDualCounterexample where
 
   dualG : IND.GType n → (IND.SType n → IND.SType n) → IND.GType n
   dualS : IND.SType n → (IND.SType n → IND.SType n) → IND.SType n
+  dualV : Vec (IND.SType n) k → (IND.SType n → IND.SType n) → Vec (IND.SType n) k
 
   dualS (IND.gdd G) σ = IND.gdd (dualG G σ)
   dualS (IND.rec G) σ =
     IND.rec (dualG G (IND.weaken1S ∘ σ ∘ subst1S zero (IND.rec G)))
   dualS (IND.var x) σ = IND.var x
+  dualS (IND.suspended S) σ = IND.suspended (dualS S σ)
 
   dualG (IND.transmit d T S) σ =
     IND.transmit (dual-dir d) (apply-substT σ T) (dualS S σ)
-  dualG (IND.choice d m alt) σ =
-    IND.choice (dual-dir d) m (λ i → dualS (alt i) σ)
+  dualG (IND.choice d alt) σ =
+    IND.choice (dual-dir d) (dualV alt σ)
   dualG IND.end σ =
     IND.end
+
+  dualV [] σ = []
+  dualV (x ∷ xs) σ = dualS x σ ∷ dualV xs σ
 
   dual₀S : IND.SType n → IND.SType n
   dual₀S S = dualS S id
@@ -180,7 +219,7 @@ module SubstitutionDualCounterexample where
   is-recS _ = false
 
   true≢false : true ≢ false
-  true≢false ()
+  true≢false = not-¬ {x = true} refl
 
   bh-not-involutive : dual₀S (dual₀S bh) ≢ bh
   bh-not-involutive eq = true≢false (cong is-recS (cong payload0 eq))

@@ -1,26 +1,28 @@
-{-# OPTIONS --rewriting --guardedness #-}
+{-# OPTIONS --safe --guardedness #-}
 module Conversion where
 
 open import Data.Fin using (Fin; zero; suc)
 open import Data.Nat using (ℕ; zero; suc)
-open import Function using (_∘_)
+open import Data.Vec using (Vec)
+open import Data.Vec.Relation.Binary.Pointwise.Inductive using (Pointwise; []; _∷_)
+open import Auxiliary.VecProperties using (map-related; map-compose)
 open import Relation.Binary.PropositionalEquality using (_≡_; refl)
 
 open import Types.Direction using (Dir; dual-dir)
 import Types.IND1 as IND
 import Types.COI as COI
 import DualTail1 as DT
-import DualStopAtMu as Stop
+import LazyDuality as Lazy
 
 private
   variable
-    n m : ℕ
+    n m k : ℕ
     d : Dir
     T T₁ T₂ U U₁ U₂ : IND.Type n
     S R Q S₁ S₂ R₁ R₂ : IND.SType n
     G : IND.GType (suc n)
     H : IND.GType n
-    alt alt' : Fin m → IND.SType n
+    alt alt' : Vec (IND.SType n) m
     X Y Z : COI.SType
 
 ----------------------------------------------------------------------
@@ -51,10 +53,9 @@ mutual
       ConvT (IND.TChan S) (IND.TChan R)
 
   -- Session conversion is the inductive conversion relation used in the
-  -- paper.  The stopped-duality axioms are included explicitly, but the
-  -- adequacy lemmas below show that these axiom instances are also
-  -- definitional equalities once the rewrite rules for Stop.dualS/dualG are
-  -- enabled.
+  -- paper.  Raw suspensions preserve the syntax under substitution.
+  -- The smart dual constructor performs the head equations definitionally;
+  -- the conversion rules include the corresponding raw reduction.
   data ConvS {n : ℕ} : IND.SType n → IND.SType n → Set where
     conv-refl :
       ConvS S S
@@ -70,7 +71,14 @@ mutual
 
     conv-dual :
       ConvS S R →
-      ConvS (Stop.dualS S) (Stop.dualS R)
+      ConvS (Lazy.dualS S) (Lazy.dualS R)
+
+    conv-suspended :
+      ConvS S R →
+      ConvS (IND.suspended S) (IND.suspended R)
+
+    conv-suspend-reduce :
+      ConvS (IND.suspended S) (Lazy.dualS S)
 
     conv-unroll :
       ConvS (IND.rec G) (IND.unroll G)
@@ -83,26 +91,27 @@ mutual
         (IND.gdd (IND.transmit d U R))
 
     conv-choice :
-      ((i : Fin m) → ConvS (alt i) (alt' i)) →
+      {m : ℕ} {alt alt' : Vec (IND.SType n) m} →
+      Pointwise ConvS alt alt' →
       ConvS
-        (IND.gdd (IND.choice d m alt))
-        (IND.gdd (IND.choice d m alt'))
+        (IND.gdd (IND.choice d alt))
+        (IND.gdd (IND.choice d alt'))
 
     conv-end :
       ConvS (IND.gdd IND.end) (IND.gdd IND.end)
 
     conv-dual-end :
-      ConvS (Stop.dualS (IND.gdd IND.end)) (IND.gdd IND.end)
+      ConvS (Lazy.dualS (IND.gdd IND.end)) (IND.gdd IND.end)
 
     conv-dual-transmit :
       ConvS
-        (Stop.dualS (IND.gdd (IND.transmit d T S)))
-        (IND.gdd (IND.transmit (dual-dir d) T (Stop.dualS S)))
+        (Lazy.dualS (IND.gdd (IND.transmit d T S)))
+        (IND.gdd (IND.transmit (dual-dir d) T (Lazy.dualS S)))
 
     conv-dual-choice :
       ConvS
-        (Stop.dualS (IND.gdd (IND.choice d m alt)))
-        (IND.gdd (IND.choice (dual-dir d) m (Stop.dualS ∘ alt)))
+        (Lazy.dualS (IND.gdd (IND.choice d alt)))
+        (IND.gdd (IND.choice (dual-dir d) (Lazy.dualV alt)))
 
 ----------------------------------------------------------------------
 -- Interpretation into the coinductive model
@@ -122,6 +131,8 @@ dual-congF :
   {S R : COI.STypeF COI.SType} →
   S COI.≈' R →
   COI.dualF S COI.≈' COI.dualF R
+dual-congV : {xs ys : Vec COI.SType m} →
+  Pointwise COI.Equiv xs ys → Pointwise COI.Equiv (COI.dualV xs) (COI.dualV ys)
 
 COI.Equiv.force (dual-cong S≈R) =
   dual-congF (COI.Equiv.force S≈R)
@@ -129,14 +140,17 @@ COI.Equiv.force (dual-cong S≈R) =
 dual-congF (COI.eq-transmit d T≈U S≈R) =
   COI.eq-transmit (dual-dir d) T≈U (dual-cong S≈R)
 dual-congF (COI.eq-choice d S≈R) =
-  COI.eq-choice (dual-dir d) (dual-cong ∘ S≈R)
+  COI.eq-choice (dual-dir d) (dual-congV S≈R)
 dual-congF COI.eq-end =
   COI.eq-end
 
+dual-congV [] = []
+dual-congV (p ∷ ps) = dual-cong p ∷ dual-congV ps
+
 -- Adequacy of the stack interpretation for one syntactic unrolling step.
--- This is the semantic content of the μ-conversion rule; the stopped-duality
--- rules below do not need a corresponding semantic lemma because they reduce
--- definitionally by rewriting.
+-- This is the semantic content of the μ-conversion rule. The smart
+-- head equations reduce definitionally, and ground-suspended and ground
+-- justify conversion between raw and smart suspensions.
 VarRelRen :
   DT.Stack {IND.GType} n →
   IND.Ren n m →
@@ -232,6 +246,13 @@ data RenRel : COI.SType → COI.SType → Set where
     (S : IND.SType n) →
     RenRel (ren-lhs env S) (ren-rhs env S)
 
+  ren-state-dual :
+    (env : RenEnv n m) →
+    (S : IND.SType n) →
+    RenRel
+      (DT.ind2coiDualS (ren-src env) S)
+      (DT.ind2coiDualS (ren-dst env) (IND.renameS (ren-map env) S))
+
   known :
     X COI.≈ Y →
     RenRel X Y
@@ -239,6 +260,15 @@ data RenRel : COI.SType → COI.SType → Set where
 step :
   RenRel X Y →
   COI.EquivF RenRel (COI.SType.force X) (COI.SType.force Y)
+stepS :
+  (env : RenEnv n m) (S : IND.SType n) →
+  COI.EquivF RenRel (COI.SType.force (ren-lhs env S))
+    (COI.SType.force (ren-rhs env S))
+stepDualS :
+  (env : RenEnv n m) (S : IND.SType n) →
+  COI.EquivF RenRel
+    (COI.SType.force (DT.ind2coiDualS (ren-src env) S))
+    (COI.SType.force (DT.ind2coiDualS (ren-dst env) (IND.renameS (ren-map env) S)))
 stepG :
   (env : RenEnv n m) →
   (G : IND.GType n) →
@@ -251,26 +281,77 @@ stepT :
   COI.EquivT RenRel
     (DT.ind2coiT (ren-src env) T)
     (DT.ind2coiT (ren-dst env) (IND.renameT (ren-map env) T))
+stepDualG :
+  (env : RenEnv n m) →
+  (G : IND.GType n) →
+  COI.EquivF RenRel
+    (DT.ind2coiDualG (ren-src env) G)
+    (DT.ind2coiDualG (ren-dst env) (IND.renameG (ren-map env) G))
+stepV : (env : RenEnv n m) (xs : Vec (IND.SType n) k) →
+  Pointwise RenRel (DT.ind2coiV (ren-src env) xs)
+    (DT.ind2coiV (ren-dst env) (IND.renameV (ren-map env) xs))
+stepDualV : (env : RenEnv n m) (xs : Vec (IND.SType n) k) →
+  Pointwise RenRel (DT.ind2coiDualV (ren-src env) xs)
+    (DT.ind2coiDualV (ren-dst env) (IND.renameV (ren-map env) xs))
 
 step (known p) =
   COI.mapEquivF known (COI.Equiv.force p)
-step (ren-state env (IND.gdd G)) =
+step (ren-state env S) = stepS env S
+step (ren-state-dual env S) = stepDualS env S
+
+stepS env (IND.gdd G) =
   stepG env G
-step (ren-state env (IND.rec G)) =
+stepS env (IND.rec G) =
   stepG (push-ren env G) G
-step (ren-state (base-ren σ ρ σ' rel) (IND.var x)) =
+stepS (base-ren σ ρ σ' rel) (IND.var x) =
   COI.mapEquivF known (COI.Equiv.force (rel x))
-step (ren-state (push-ren env G) (IND.var zero)) =
-  step (ren-state env (IND.rec G))
-step (ren-state (push-ren env G) (IND.var (suc x))) =
-  step (ren-state env (IND.var x))
+stepS (push-ren env G) (IND.var zero) =
+  stepG (push-ren env G) G
+stepS (push-ren env G) (IND.var (suc x)) =
+  stepS env (IND.var x)
+stepS env (IND.suspended S) =
+  stepDualS env S
+stepDualS env (IND.gdd G) =
+  stepDualG env G
+stepDualS env (IND.rec G) =
+  stepDualG (push-ren env G) G
+stepDualS (base-ren σ ρ σ' rel) (IND.var x) =
+  COI.mapEquivF known (COI.Equiv.force
+    (COI.≈-trans
+      (COI.≈-symm (Lazy.groundRaw σ (IND.var x)))
+      (COI.≈-trans (dual-cong (rel x))
+        (Lazy.groundRaw σ' (IND.var (ρ x))))))
+stepDualS (push-ren env G) (IND.var zero) =
+  stepDualG (push-ren env G) G
+stepDualS (push-ren env G) (IND.var (suc x)) =
+  stepDualS env (IND.var x)
+stepDualS env (IND.suspended S) =
+  stepS env S
 
 stepG env (IND.transmit d T S) =
   COI.eq-transmit d (stepT env T) (ren-state env S)
-stepG env (IND.choice d m alt) =
-  COI.eq-choice d (λ i → ren-state env (alt i))
+stepG env (IND.choice d alt) =
+  COI.eq-choice d (stepV env alt)
 stepG env IND.end =
   COI.eq-end
+
+stepDualG env (IND.transmit d T S) =
+  COI.eq-transmit (dual-dir d) (stepT env T) (ren-state-dual env S)
+stepDualG env (IND.choice d alt) =
+  COI.eq-choice (dual-dir d) (stepDualV env alt)
+stepDualG env IND.end = COI.eq-end
+
+stepV env xs
+  rewrite DT.ind2coiV-map (ren-src env) xs
+        | map-compose (IND.renameV-map (ren-map env) xs)
+            (DT.ind2coiV-map (ren-dst env) (IND.renameV (ren-map env) xs)) =
+  map-related (ren-state env) xs
+
+stepDualV env xs
+  rewrite DT.ind2coiDualV-map (ren-src env) xs
+        | map-compose (IND.renameV-map (ren-map env) xs)
+            (DT.ind2coiDualV-map (ren-dst env) (IND.renameV (ren-map env) xs)) =
+  map-related (ren-state-dual env) xs
 
 stepT env IND.TUnit =
   COI.eq-unit
@@ -329,6 +410,14 @@ data SubRel : COI.SType → COI.SType → Set where
     (S : IND.SType n) →
     SubRel (DT.ind2coiS σ S) (DT.ind2coiS σ' (IND.substS θ S))
 
+  sub-state-dual :
+    {θ : IND.Sub n m}
+    {σ : DT.Stack {IND.GType} n}
+    {σ' : DT.Stack {IND.GType} m} →
+    UnrollSubRel σ θ σ' →
+    (S : IND.SType n) →
+    SubRel (DT.ind2coiDualS σ S) (DT.ind2coiDualS σ' (IND.substS θ S))
+
   sub-known :
     X COI.≈ Y →
     SubRel X Y
@@ -345,6 +434,20 @@ data SubRel : COI.SType → COI.SType → Set where
 sub-step :
   SubRel X Y →
   COI.EquivF SubRel (COI.SType.force X) (COI.SType.force Y)
+sub-stepS :
+  {θ : IND.Sub n m} {σ : DT.Stack {IND.GType} n}
+  {σ' : DT.Stack {IND.GType} m} →
+  UnrollSubRel σ θ σ' → (S : IND.SType n) →
+  COI.EquivF SubRel
+    (COI.SType.force (DT.ind2coiS σ S))
+    (COI.SType.force (DT.ind2coiS σ' (IND.substS θ S)))
+sub-stepDualS :
+  {θ : IND.Sub n m} {σ : DT.Stack {IND.GType} n}
+  {σ' : DT.Stack {IND.GType} m} →
+  UnrollSubRel σ θ σ' → (S : IND.SType n) →
+  COI.EquivF SubRel
+    (COI.SType.force (DT.ind2coiDualS σ S))
+    (COI.SType.force (DT.ind2coiDualS σ' (IND.substS θ S)))
 sub-stepVar :
   {θ : IND.Sub n m} {σ : DT.Stack {IND.GType} n}
   {σ' : DT.Stack {IND.GType} m} →
@@ -353,6 +456,14 @@ sub-stepVar :
   COI.EquivF SubRel
     (COI.SType.force (DT.ind2coiS σ (IND.var x)))
     (COI.SType.force (DT.ind2coiS σ' (θ x)))
+sub-stepDualVar :
+  {θ : IND.Sub n m} {σ : DT.Stack {IND.GType} n}
+  {σ' : DT.Stack {IND.GType} m} →
+  UnrollSubRel σ θ σ' →
+  (x : Fin n) →
+  COI.EquivF SubRel
+    (COI.SType.force (DT.ind2coiDualS σ (IND.var x)))
+    (COI.SType.force (DT.ind2coiDualS σ' (θ x)))
 sub-stepG :
   {θ : IND.Sub n m} {σ : DT.Stack {IND.GType} n}
   {σ' : DT.Stack {IND.GType} m} →
@@ -361,6 +472,14 @@ sub-stepG :
   COI.EquivF SubRel
     (DT.ind2coiG σ G)
     (DT.ind2coiG σ' (IND.substG θ G))
+sub-stepDualG :
+  {θ : IND.Sub n m} {σ : DT.Stack {IND.GType} n}
+  {σ' : DT.Stack {IND.GType} m} →
+  UnrollSubRel σ θ σ' →
+  (G : IND.GType n) →
+  COI.EquivF SubRel
+    (DT.ind2coiDualG σ G)
+    (DT.ind2coiDualG σ' (IND.substG θ G))
 sub-stepT :
   {θ : IND.Sub n m} {σ : DT.Stack {IND.GType} n}
   {σ' : DT.Stack {IND.GType} m} →
@@ -369,6 +488,16 @@ sub-stepT :
   COI.EquivT SubRel
     (DT.ind2coiT σ T)
     (DT.ind2coiT σ' (IND.substT θ T))
+sub-stepV :
+  {θ : IND.Sub n m} {σ : DT.Stack {IND.GType} n}
+  {σ' : DT.Stack {IND.GType} m} →
+  UnrollSubRel σ θ σ' → (xs : Vec (IND.SType n) k) →
+  Pointwise SubRel (DT.ind2coiV σ xs) (DT.ind2coiV σ' (IND.substV θ xs))
+sub-stepDualV :
+  {θ : IND.Sub n m} {σ : DT.Stack {IND.GType} n}
+  {σ' : DT.Stack {IND.GType} m} →
+  UnrollSubRel σ θ σ' → (xs : Vec (IND.SType n) k) →
+  Pointwise SubRel (DT.ind2coiDualV σ xs) (DT.ind2coiDualV σ' (IND.substV θ xs))
 
 sub-step (sub-known p) =
   COI.mapEquivF sub-known (COI.Equiv.force p)
@@ -376,12 +505,26 @@ sub-step (sub-ren rel) =
   COI.mapEquivF sub-ren (step rel)
 sub-step (sub-trans rel₁ rel₂) =
   COI.transEquivF sub-trans (sub-step rel₁) (sub-step rel₂)
-sub-step (sub-state rel (IND.gdd G)) =
+sub-step (sub-state rel S) = sub-stepS rel S
+sub-step (sub-state-dual rel S) = sub-stepDualS rel S
+
+sub-stepS rel (IND.gdd G) =
   sub-stepG rel G
-sub-step (sub-state rel (IND.rec G)) =
+sub-stepS rel (IND.rec G) =
   sub-stepG (lift rel G) G
-sub-step (sub-state rel (IND.var x)) =
+sub-stepS rel (IND.var x) =
   sub-stepVar rel x
+sub-stepS rel (IND.suspended S) =
+  sub-stepDualS rel S
+
+sub-stepDualS rel (IND.gdd G) =
+  sub-stepDualG rel G
+sub-stepDualS rel (IND.rec G) =
+  sub-stepDualG (lift rel G) G
+sub-stepDualS rel (IND.var x) =
+  sub-stepDualVar rel x
+sub-stepDualS rel (IND.suspended S) =
+  sub-stepS rel S
 
 sub-stepVar (root G) zero =
   COI.mapEquivF sub-known COI.≈'-refl
@@ -402,12 +545,42 @@ sub-stepVar (lift {θ = θ} {σ = σ} {σ' = σ'} rel G) (suc x) =
             (dropRel σ' (IND.substG (IND.liftSub θ) G)))
           (θ x))))
 
+sub-stepDualVar (root G) zero =
+  COI.mapEquivF sub-known COI.≈'-refl
+sub-stepDualVar (lift rel G) zero =
+  sub-stepDualG (lift rel G) G
+sub-stepDualVar (lift {θ = θ} {σ = σ} {σ' = σ'} rel G) (suc x) =
+  COI.transEquivF sub-trans
+    (sub-stepDualVar rel x)
+    (COI.mapEquivF sub-ren
+      (stepDualS
+        (base-ren σ' suc
+          (DT.⟪ σ' , IND.substG (IND.liftSub θ) G ⟫)
+          (dropRel σ' (IND.substG (IND.liftSub θ) G)))
+        (θ x)))
+
 sub-stepG rel (IND.transmit d T S) =
   COI.eq-transmit d (sub-stepT rel T) (sub-state rel S)
-sub-stepG rel (IND.choice d m alt) =
-  COI.eq-choice d (λ i → sub-state rel (alt i))
+sub-stepG rel (IND.choice d alt) =
+  COI.eq-choice d (sub-stepV rel alt)
 sub-stepG rel IND.end =
   COI.eq-end
+
+sub-stepDualG rel (IND.transmit d T S) =
+  COI.eq-transmit (dual-dir d) (sub-stepT rel T) (sub-state-dual rel S)
+sub-stepDualG rel (IND.choice d alt) =
+  COI.eq-choice (dual-dir d) (sub-stepDualV rel alt)
+sub-stepDualG rel IND.end = COI.eq-end
+
+sub-stepV {θ = θ} {σ = σ} {σ' = σ'} rel xs
+  rewrite DT.ind2coiV-map σ xs
+        | map-compose (IND.substV-map θ xs) (DT.ind2coiV-map σ' (IND.substV θ xs)) =
+  map-related (sub-state rel) xs
+
+sub-stepDualV {θ = θ} {σ = σ} {σ' = σ'} rel xs
+  rewrite DT.ind2coiDualV-map σ xs
+        | map-compose (IND.substV-map θ xs) (DT.ind2coiDualV-map σ' (IND.substV θ xs)) =
+  map-related (sub-state-dual rel) xs
 
 sub-stepT rel IND.TUnit =
   COI.eq-unit
@@ -479,6 +652,10 @@ mutual
     ConvS S R →
     semS S COI.≈ semS R
 
+  convV-sound : {xs ys : Vec (IND.SType 0) m} →
+    Pointwise ConvS xs ys →
+    Pointwise COI.Equiv (DT.ind2coiV DT.ε xs) (DT.ind2coiV DT.ε ys)
+
   convT-sound conv-unit =
     COI.eq-unit
   convT-sound conv-int =
@@ -498,14 +675,21 @@ mutual
     COI.≈-trans (convS-sound S≈R) (convS-sound R≈Q)
   convS-sound (conv-dual {S = S} {R = R} S≈R) =
     COI.≈-trans
-      (COI.≈-symm (Stop.ground S))
-      (COI.≈-trans (dual-cong (convS-sound S≈R)) (Stop.ground R))
+      (COI.≈-symm (Lazy.ground S))
+      (COI.≈-trans (dual-cong (convS-sound S≈R)) (Lazy.ground R))
+  convS-sound (conv-suspended {S = S} {R = R} S≈R) =
+    COI.≈-trans
+      (COI.≈-symm (Lazy.ground-suspended DT.ε S))
+      (COI.≈-trans (dual-cong (convS-sound S≈R))
+        (Lazy.ground-suspended DT.ε R))
+  convS-sound (conv-suspend-reduce {S = S}) =
+    COI.≈-trans (COI.≈-symm (Lazy.ground-suspended DT.ε S)) (Lazy.ground S)
   convS-sound conv-unroll =
     unroll-sound
   COI.Equiv.force (convS-sound (conv-transmit T≈U S≈R)) =
     COI.eq-transmit _ (convT-sound T≈U) (convS-sound S≈R)
   COI.Equiv.force (convS-sound (conv-choice S≈R)) =
-    COI.eq-choice _ (λ i → convS-sound (S≈R i))
+    COI.eq-choice _ (convV-sound S≈R)
   convS-sound conv-end =
     COI.≈-refl
   convS-sound conv-dual-end =
@@ -515,43 +699,45 @@ mutual
   convS-sound conv-dual-choice =
     COI.≈-refl
 
+  convV-sound [] = []
+  convV-sound (p ∷ ps) = convS-sound p ∷ convV-sound ps
+
 ----------------------------------------------------------------------
--- Definitional adequacy of the stopped-duality conversion axioms
+-- Definitional adequacy of the lazy-duality conversion axioms
 
 dual-gdd-definitional :
   {G : IND.GType n} →
-  Stop.dualS (IND.gdd G) ≡ IND.gdd (Stop.dualG G)
+  Lazy.dualS (IND.gdd G) ≡ IND.gdd (Lazy.dualG G)
 dual-gdd-definitional = refl
 
 dual-end-definitional :
-  Stop.dualS (IND.gdd (IND.end {n = n})) ≡ IND.gdd IND.end
+  Lazy.dualS (IND.gdd (IND.end {n = n})) ≡ IND.gdd IND.end
 dual-end-definitional = refl
 
 dual-transmit-definitional :
-  Stop.dualS (IND.gdd (IND.transmit d T S)) ≡
-  IND.gdd (IND.transmit (dual-dir d) T (Stop.dualS S))
+  Lazy.dualS (IND.gdd (IND.transmit d T S)) ≡
+  IND.gdd (IND.transmit (dual-dir d) T (Lazy.dualS S))
 dual-transmit-definitional = refl
 
 dual-choice-definitional :
-  Stop.dualS (IND.gdd (IND.choice d m alt)) ≡
-  IND.gdd (IND.choice (dual-dir d) m (Stop.dualS ∘ alt))
+  Lazy.dualS (IND.gdd (IND.choice d alt)) ≡
+  IND.gdd (IND.choice (dual-dir d) (Lazy.dualV alt))
 dual-choice-definitional = refl
 
--- The same facts at the conversion-judgment level: the computational
--- conversion axioms can be witnessed by reflexivity, because the two sides
--- are definitionally equal after rewriting.
+-- The same facts at the conversion-judgment level: the smart dual constructor
+-- implements the head equations definitionally.
 dual-end-adequacy :
-  ConvS (Stop.dualS (IND.gdd (IND.end {n = n}))) (IND.gdd IND.end)
+  ConvS (Lazy.dualS (IND.gdd (IND.end {n = n}))) (IND.gdd IND.end)
 dual-end-adequacy = conv-refl
 
 dual-transmit-adequacy :
   ConvS
-    (Stop.dualS (IND.gdd (IND.transmit d T S)))
-    (IND.gdd (IND.transmit (dual-dir d) T (Stop.dualS S)))
+    (Lazy.dualS (IND.gdd (IND.transmit d T S)))
+    (IND.gdd (IND.transmit (dual-dir d) T (Lazy.dualS S)))
 dual-transmit-adequacy = conv-refl
 
 dual-choice-adequacy :
   ConvS
-    (Stop.dualS (IND.gdd (IND.choice d m alt)))
-    (IND.gdd (IND.choice (dual-dir d) m (Stop.dualS ∘ alt)))
+    (Lazy.dualS (IND.gdd (IND.choice d alt)))
+    (IND.gdd (IND.choice (dual-dir d) (Lazy.dualV alt)))
 dual-choice-adequacy = conv-refl

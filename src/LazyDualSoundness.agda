@@ -1,13 +1,17 @@
-{-# OPTIONS --rewriting --guardedness #-}
-module StopDualSoundness where
+{-# OPTIONS --safe --guardedness #-}
+module LazyDualSoundness where
 
-open import Data.Fin using (Fin)
 open import Data.Nat using (ℕ)
-open import Function using (_∘_)
+open import Data.Vec using (Vec)
+open import Data.Vec.Relation.Binary.Pointwise.Inductive as PW using (Pointwise; []; _∷_)
+open import Data.Product using (_,_)
+open import Function using (_on_; id)
+open import Relation.Binary.Construct.Composition using (_;_)
+open import Auxiliary.VecProperties using (map⁻)
 import Types.IND1 as IND
 import Types.COI as COI
 import DualTail1 as DT
-import DualStopAtMu as Stop
+import LazyDuality as Lazy
 import Conversion as Conv
 
 private
@@ -19,6 +23,8 @@ private
     G₁ : IND.GType 1
     F K L M : COI.STypeF COI.SType
     X Y Z W : COI.SType
+    xs ys zs ws : Vec COI.SType m
+    ss rs : Vec (IND.SType 0) m
 
 ----------------------------------------------------------------------
 -- Transport of coinductive duality along coinductive equivalence
@@ -33,6 +39,11 @@ private
   COI.EquivF COI.Equiv L M →
   COI.DualF COI.Dual K L →
   COI.DualF COI.Dual F M
+⊥ᵛ-resp-≈ :
+  Pointwise COI.Equiv xs ys →
+  Pointwise COI.Equiv zs ws →
+  Pointwise COI.Dual ys zs →
+  Pointwise COI.Dual xs ws
 
 COI.Dual.force (⊥-resp-≈ X≈Y Z≈Q Y⊥Z) =
   ⊥'-resp-≈
@@ -52,9 +63,13 @@ COI.Dual.force (⊥-resp-≈ X≈Y Z≈Q Y⊥Z) =
   (COI.eq-choice d S≈R)
   (COI.eq-choice d' S'≈R')
   (COI.dual-choice dualD R⊥S') =
-  COI.dual-choice dualD (λ i → ⊥-resp-≈ (S≈R i) (S'≈R' i) (R⊥S' i))
+  COI.dual-choice dualD (⊥ᵛ-resp-≈ S≈R S'≈R' R⊥S')
 ⊥'-resp-≈ COI.eq-end COI.eq-end COI.dual-end =
   COI.dual-end
+
+⊥ᵛ-resp-≈ [] [] [] = []
+⊥ᵛ-resp-≈ (p ∷ ps) (q ∷ qs) (r ∷ rs) =
+  ⊥-resp-≈ p q r ∷ ⊥ᵛ-resp-≈ ps qs rs
 
 ----------------------------------------------------------------------
 -- Syntactic equivalence is sound for the stack interpretation
@@ -67,6 +82,11 @@ COI.Equiv.force (unfold-sound (IND.gdd G)) =
   COI.≈'-refl
 COI.Equiv.force (unfold-sound (IND.rec G)) =
   Conv.subst-soundG (Conv.root G) G
+unfold-sound (IND.suspended S) =
+  COI.≈-trans
+    (COI.≈-symm (Lazy.ground-suspended DT.ε S))
+    (COI.≈-trans (Conv.dual-cong (unfold-sound S))
+      (Lazy.groundS DT.ε (IND.gdd (IND.unfold S))))
 
 data EqRel : COI.SType → COI.SType → Set where
   eq-state :
@@ -93,6 +113,8 @@ eq-stepT :
   COI.EquivT EqRel
     (DT.ind2coiT DT.ε T)
     (DT.ind2coiT DT.ε U)
+eq-stepV : Pointwise IND.Equiv ss rs →
+  Pointwise EqRel (DT.ind2coiV DT.ε ss) (DT.ind2coiV DT.ε rs)
 
 eq-step (eq-known p) =
   COI.mapEquivF eq-known (COI.Equiv.force p)
@@ -108,9 +130,13 @@ eq-step (eq-state {S = S} {R = R} S≈R) =
 eq-stepG (IND.eq-transmit d T≈U S≈R) =
   COI.eq-transmit d (eq-stepT T≈U) (eq-state S≈R)
 eq-stepG (IND.eq-choice d S≈R) =
-  COI.eq-choice d (eq-state ∘ S≈R)
+  COI.eq-choice d (eq-stepV S≈R)
 eq-stepG IND.eq-end =
   COI.eq-end
+
+eq-stepV {ss = ss} {rs = rs} p
+  rewrite DT.ind2coiV-map DT.ε ss | DT.ind2coiV-map DT.ε rs =
+  PW.map⁺ eq-state p
 
 eq-stepT IND.eq-unit =
   COI.eq-unit
@@ -146,102 +172,124 @@ equiv-soundT T≈U =
   EqClose.closeT (eq-stepT T≈U)
 
 ----------------------------------------------------------------------
--- Soundness of stopped duality
+-- Soundness of lazy duality
 
-data SdRel : COI.SType → COI.SType → Set where
-  sd-state :
-    S Stop.⊥sd R →
-    SdRel (DT.ind2coiS DT.ε S) (DT.ind2coiS DT.ε R)
+data LdRel : COI.SType → COI.SType → Set where
+  ld-state :
+    S Lazy.⊥ld R →
+    LdRel (DT.ind2coiS DT.ε S) (DT.ind2coiS DT.ε R)
 
-  sd-transport :
+  ld-transport :
     X COI.≈ Y →
-    SdRel Y Z →
+    LdRel Y Z →
     Z COI.≈ W →
-    SdRel X W
+    LdRel X W
 
-sd-respF :
+ld-respF :
   COI.EquivF COI.Equiv F K →
   COI.EquivF COI.Equiv L M →
-  COI.DualF SdRel K L →
-  COI.DualF SdRel F M
-sd-respF
+  COI.DualF LdRel K L →
+  COI.DualF LdRel F M
+ld-respV :
+  Pointwise COI.Equiv xs ys →
+  Pointwise COI.Equiv zs ws →
+  Pointwise LdRel ys zs →
+  Pointwise LdRel xs ws
+ld-respF
   (COI.eq-transmit d T≈U S≈R)
   (COI.eq-transmit d' T'≈U' S'≈R')
   (COI.dual-transmit dualD U≈T' R⊥S') =
   COI.dual-transmit
     dualD
     (COI.≈ᵗ-trans T≈U (COI.≈ᵗ-trans U≈T' T'≈U'))
-    (sd-transport S≈R R⊥S' S'≈R')
-sd-respF
+    (ld-transport S≈R R⊥S' S'≈R')
+ld-respF
   (COI.eq-choice d S≈R)
   (COI.eq-choice d' S'≈R')
   (COI.dual-choice dualD R⊥S') =
   COI.dual-choice dualD
-    (λ i → sd-transport (S≈R i) (R⊥S' i) (S'≈R' i))
-sd-respF COI.eq-end COI.eq-end COI.dual-end =
+    (ld-respV S≈R S'≈R' R⊥S')
+ld-respF COI.eq-end COI.eq-end COI.dual-end =
   COI.dual-end
 
-sd-step :
-  SdRel X Y →
-  COI.DualF SdRel (COI.SType.force X) (COI.SType.force Y)
-sd-stepG :
-  Stop.StopDualG Stop.StopDual G H →
-  COI.DualF SdRel (DT.ind2coiG DT.ε G) (DT.ind2coiG DT.ε H)
+ld-respV ps qs rs =
+  PW.trans (λ { (_ , p , r) q → ld-transport p r q })
+    (PW.trans {R = COI.Equiv ; LdRel} (λ p r → _ , p , r) ps rs) qs
 
-sd-step (sd-state {S = S} {R = R} S⊥R) =
-  sd-respF
+ld-step :
+  LdRel X Y →
+  COI.DualF LdRel (COI.SType.force X) (COI.SType.force Y)
+ld-stepG :
+  Lazy.LazyDualG Lazy.LazyDual G H →
+  COI.DualF LdRel (DT.ind2coiG DT.ε G) (DT.ind2coiG DT.ε H)
+ld-stepV : Pointwise Lazy.LazyDual ss rs →
+  Pointwise LdRel (DT.ind2coiV DT.ε ss) (DT.ind2coiV DT.ε rs)
+
+ld-step (ld-state {S = S} {R = R} S⊥R) =
+  ld-respF
     (COI.Equiv.force (unfold-sound S))
     (COI.≈'-symm (COI.Equiv.force (unfold-sound R)))
-    (sd-stepG (Stop.StopDual.observe S⊥R))
-sd-step (sd-transport X≈Y Y⊥Z Z≈W) =
-  sd-respF
+    (ld-stepG (Lazy.LazyDual.observe S⊥R))
+ld-step (ld-transport X≈Y Y⊥Z Z≈W) =
+  ld-respF
     (COI.Equiv.force X≈Y)
     (COI.Equiv.force Z≈W)
-    (sd-step Y⊥Z)
+    (ld-step Y⊥Z)
 
-sd-stepG (Stop.sd-transmit dualD T≈U S⊥R) =
-  COI.dual-transmit dualD (equiv-soundT T≈U) (sd-state S⊥R)
-sd-stepG (Stop.sd-choice dualD S⊥R) =
-  COI.dual-choice dualD (sd-state ∘ S⊥R)
-sd-stepG Stop.sd-end =
+ld-stepG (Lazy.ld-transmit dualD T≈U S⊥R) =
+  COI.dual-transmit dualD (equiv-soundT T≈U) (ld-state S⊥R)
+ld-stepG (Lazy.ld-choice dualD S⊥R) =
+  COI.dual-choice dualD (ld-stepV S⊥R)
+ld-stepG Lazy.ld-end =
   COI.dual-end
 
-sd-close :
-  SdRel X Y →
+ld-stepV {ss = ss} {rs = rs} p
+  rewrite DT.ind2coiV-map DT.ε ss | DT.ind2coiV-map DT.ε rs =
+  PW.map⁺ ld-state p
+
+ld-close :
+  LdRel X Y →
   X COI.⊥ Y
-sd-closeF :
-  COI.DualF SdRel F K →
+ld-closeF :
+  COI.DualF LdRel F K →
   COI.DualF COI.Dual F K
+ld-closeV : Pointwise LdRel xs ys → Pointwise COI.Dual xs ys
 
-COI.Dual.force (sd-close rel) =
-  sd-closeF (sd-step rel)
+COI.Dual.force (ld-close rel) =
+  ld-closeF (ld-step rel)
 
-sd-closeF (COI.dual-transmit dualD T≈U S⊥R) =
-  COI.dual-transmit dualD T≈U (sd-close S⊥R)
-sd-closeF (COI.dual-choice dualD S⊥R) =
-  COI.dual-choice dualD (sd-close ∘ S⊥R)
-sd-closeF COI.dual-end =
+ld-closeF (COI.dual-transmit dualD T≈U S⊥R) =
+  COI.dual-transmit dualD T≈U (ld-close S⊥R)
+ld-closeF (COI.dual-choice dualD S⊥R) =
+  COI.dual-choice dualD (ld-closeV S⊥R)
+ld-closeF COI.dual-end =
   COI.dual-end
 
-sd-sound :
-  S Stop.⊥sd R →
-  DT.ind2coiS DT.ε S COI.⊥ DT.ind2coiS DT.ε R
-sd-sound S⊥R =
-  sd-close (sd-state S⊥R)
+ld-closeV [] = []
+ld-closeV (p ∷ ps) = ld-close p ∷ ld-closeV ps
 
-sd-soundG :
-  Stop.StopDualG Stop.StopDual G H →
+ld-sound :
+  S Lazy.⊥ld R →
+  DT.ind2coiS DT.ε S COI.⊥ DT.ind2coiS DT.ε R
+ld-sound S⊥R =
+  ld-close (ld-state S⊥R)
+
+ld-soundG :
+  Lazy.LazyDualG Lazy.LazyDual G H →
   DT.ind2coiG DT.ε G COI.⊥' DT.ind2coiG DT.ε H
-sd-soundG G⊥H =
-  sd-closeF (sd-stepG G⊥H)
+ld-soundG G⊥H =
+  ld-closeF (ld-stepG G⊥H)
 
 ----------------------------------------------------------------------
 -- Completeness of syntactic equivalence for the stack interpretation
 
-data EqCompleteRel : IND.SType 0 → IND.SType 0 → Set where
-  eqc-state :
-    DT.ind2coiS DT.ε S COI.≈ DT.ind2coiS DT.ε R →
-    EqCompleteRel S R
+EqCompleteRel : IND.SType 0 → IND.SType 0 → Set
+EqCompleteRel = COI.Equiv on Conv.semS
+
+eqc-state :
+  DT.ind2coiS DT.ε S COI.≈ DT.ind2coiS DT.ε R →
+  EqCompleteRel S R
+eqc-state = id
 
 eqc-step :
   EqCompleteRel S R →
@@ -252,8 +300,11 @@ eqc-stepG :
 eqc-stepT :
   COI.EquivT COI.Equiv (DT.ind2coiT DT.ε T) (DT.ind2coiT DT.ε U) →
   IND.EquivT EqCompleteRel T U
+eqc-stepV : {ss rs : Vec (IND.SType 0) m} →
+  Pointwise COI.Equiv (DT.ind2coiV DT.ε ss) (DT.ind2coiV DT.ε rs) →
+  Pointwise EqCompleteRel ss rs
 
-eqc-step (eqc-state {S = S} {R = R} S≈R) =
+eqc-step {S = S} {R = R} S≈R =
   eqc-stepG
     (COI.Equiv.force
       (COI.≈-trans
@@ -266,15 +317,19 @@ eqc-stepG
   (COI.eq-transmit .d T≈U S≈R) =
   IND.eq-transmit d (eqc-stepT T≈U) (eqc-state S≈R)
 eqc-stepG
-  {G = IND.choice d m alt}
-  {H = IND.choice .d .m alt'}
+  {G = IND.choice d alt}
+  {H = IND.choice .d alt'}
   (COI.eq-choice .d S≈R) =
-  IND.eq-choice d (eqc-state ∘ S≈R)
+  IND.eq-choice d (eqc-stepV {ss = alt} {rs = alt'} S≈R)
 eqc-stepG
   {G = IND.end}
   {H = IND.end}
   COI.eq-end =
   IND.eq-end
+
+eqc-stepV {ss = ss} {rs = rs} p
+  rewrite DT.ind2coiV-map DT.ε ss | DT.ind2coiV-map DT.ε rs =
+  map⁻ {f = Conv.semS} {g = Conv.semS} ss rs p
 
 eqc-stepT {T = IND.TUnit} {U = IND.TUnit} COI.eq-unit =
   IND.eq-unit
@@ -305,6 +360,7 @@ eqc-closeG :
 eqc-closeT :
   IND.EquivT EqCompleteRel T U →
   IND.EquivT IND.Equiv T U
+eqc-closeV : Pointwise EqCompleteRel ss rs → Pointwise IND.Equiv ss rs
 
 IND.Equiv.force (eqc-close rel) =
   eqc-closeG (eqc-step rel)
@@ -312,9 +368,12 @@ IND.Equiv.force (eqc-close rel) =
 eqc-closeG (IND.eq-transmit d T≈U S≈R) =
   IND.eq-transmit d (eqc-closeT T≈U) (eqc-close S≈R)
 eqc-closeG (IND.eq-choice d S≈R) =
-  IND.eq-choice d (eqc-close ∘ S≈R)
+  IND.eq-choice d (eqc-closeV S≈R)
 eqc-closeG IND.eq-end =
   IND.eq-end
+
+eqc-closeV [] = []
+eqc-closeV (p ∷ ps) = eqc-close p ∷ eqc-closeV ps
 
 eqc-closeT IND.eq-unit =
   IND.eq-unit
@@ -348,69 +407,83 @@ equiv-completeT T≈U =
   eqc-closeT (eqc-stepT T≈U)
 
 ----------------------------------------------------------------------
--- Completeness of stopped duality
+-- Completeness of lazy duality
 
-data SdCompleteRel : IND.SType 0 → IND.SType 0 → Set where
-  sdc-state :
-    DT.ind2coiS DT.ε S COI.⊥ DT.ind2coiS DT.ε R →
-    SdCompleteRel S R
+LdCompleteRel : IND.SType 0 → IND.SType 0 → Set
+LdCompleteRel = COI.Dual on Conv.semS
 
-sdc-step :
-  SdCompleteRel S R →
-  Stop.StopDualG SdCompleteRel (IND.unfold S) (IND.unfold R)
-sdc-stepG :
+ldc-state :
+  DT.ind2coiS DT.ε S COI.⊥ DT.ind2coiS DT.ε R →
+  LdCompleteRel S R
+ldc-state = id
+
+ldc-step :
+  LdCompleteRel S R →
+  Lazy.LazyDualG LdCompleteRel (IND.unfold S) (IND.unfold R)
+ldc-stepG :
   DT.ind2coiG DT.ε G COI.⊥' DT.ind2coiG DT.ε H →
-  Stop.StopDualG SdCompleteRel G H
+  Lazy.LazyDualG LdCompleteRel G H
+ldc-stepV : {ss rs : Vec (IND.SType 0) m} →
+  Pointwise COI.Dual (DT.ind2coiV DT.ε ss) (DT.ind2coiV DT.ε rs) →
+  Pointwise LdCompleteRel ss rs
 
-sdc-step (sdc-state {S = S} {R = R} S⊥R) =
-  sdc-stepG
+ldc-step {S = S} {R = R} S⊥R =
+  ldc-stepG
     (COI.Dual.force
       (⊥-resp-≈
         (COI.≈-symm (unfold-sound S))
         (unfold-sound R)
         S⊥R))
 
-sdc-stepG
+ldc-stepG
   {G = IND.transmit d T S}
   {H = IND.transmit d' U R}
   (COI.dual-transmit dualD T≈U S⊥R) =
-  Stop.sd-transmit dualD (equiv-completeT T≈U) (sdc-state S⊥R)
-sdc-stepG
-  {G = IND.choice d m alt}
-  {H = IND.choice d' .m alt'}
+  Lazy.ld-transmit dualD (equiv-completeT T≈U) (ldc-state S⊥R)
+ldc-stepG
+  {G = IND.choice d alt}
+  {H = IND.choice d' alt'}
   (COI.dual-choice dualD S⊥R) =
-  Stop.sd-choice dualD (sdc-state ∘ S⊥R)
-sdc-stepG
+  Lazy.ld-choice dualD (ldc-stepV {ss = alt} {rs = alt'} S⊥R)
+ldc-stepG
   {G = IND.end}
   {H = IND.end}
   COI.dual-end =
-  Stop.sd-end
+  Lazy.ld-end
 
-sdc-close :
-  SdCompleteRel S R →
-  S Stop.⊥sd R
-sdc-closeG :
-  Stop.StopDualG SdCompleteRel G H →
-  Stop.StopDualG Stop.StopDual G H
+ldc-stepV {ss = ss} {rs = rs} p
+  rewrite DT.ind2coiV-map DT.ε ss | DT.ind2coiV-map DT.ε rs =
+  map⁻ {f = Conv.semS} {g = Conv.semS} ss rs p
 
-Stop.StopDual.observe (sdc-close rel) =
-  sdc-closeG (sdc-step rel)
+ldc-close :
+  LdCompleteRel S R →
+  S Lazy.⊥ld R
+ldc-closeG :
+  Lazy.LazyDualG LdCompleteRel G H →
+  Lazy.LazyDualG Lazy.LazyDual G H
+ldc-closeV : Pointwise LdCompleteRel ss rs → Pointwise Lazy.LazyDual ss rs
 
-sdc-closeG (Stop.sd-transmit dualD T≈U S⊥R) =
-  Stop.sd-transmit dualD T≈U (sdc-close S⊥R)
-sdc-closeG (Stop.sd-choice dualD S⊥R) =
-  Stop.sd-choice dualD (sdc-close ∘ S⊥R)
-sdc-closeG Stop.sd-end =
-  Stop.sd-end
+Lazy.LazyDual.observe (ldc-close rel) =
+  ldc-closeG (ldc-step rel)
 
-sd-complete :
+ldc-closeG (Lazy.ld-transmit dualD T≈U S⊥R) =
+  Lazy.ld-transmit dualD T≈U (ldc-close S⊥R)
+ldc-closeG (Lazy.ld-choice dualD S⊥R) =
+  Lazy.ld-choice dualD (ldc-closeV S⊥R)
+ldc-closeG Lazy.ld-end =
+  Lazy.ld-end
+
+ldc-closeV [] = []
+ldc-closeV (p ∷ ps) = ldc-close p ∷ ldc-closeV ps
+
+ld-complete :
   DT.ind2coiS DT.ε S COI.⊥ DT.ind2coiS DT.ε R →
-  S Stop.⊥sd R
-sd-complete S⊥R =
-  sdc-close (sdc-state S⊥R)
+  S Lazy.⊥ld R
+ld-complete S⊥R =
+  ldc-close (ldc-state S⊥R)
 
-sd-completeG :
+ld-completeG :
   DT.ind2coiG DT.ε G COI.⊥' DT.ind2coiG DT.ε H →
-  Stop.StopDualG Stop.StopDual G H
-sd-completeG G⊥H =
-  sdc-closeG (sdc-stepG G⊥H)
+  Lazy.LazyDualG Lazy.LazyDual G H
+ld-completeG G⊥H =
+  ldc-closeG (ldc-stepG G⊥H)
