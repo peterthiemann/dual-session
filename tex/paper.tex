@@ -181,9 +181,11 @@ $\NaiveDual{\SBH}$ but the second is $\SBH$. This example shows that
 naive duality is incompatible with unfolding of the recursion: the payload type
 must remain the same under duality.
 
-Bernardi and Hennessy \cite{BernardiH14,BernardiH16} as well as the textbook
-\cite{gay.vasconcelos:session-types} suggest a solution based on closing the
-payload type before applying naive duality. Gay and
+Bernardi and Hennessy \cite{BernardiH14,BernardiH16} and the textbook
+\cite{gay.vasconcelos:session-types} suggest closing the payload type before
+applying naive duality. This preserves the payload, but applying the
+resulting dual twice need not recover the original syntax
+(\AgdaName{Examples}{SubstitutionDualCounterexample.bh-not-involutive}{bh-not-involutive}). Gay and
 others~\cite{DBLP:journals/corr/abs-2004-01322} discuss the design space for
 duality operators comparing the approaches known at that time.
 
@@ -388,6 +390,10 @@ S,R &::=& \cdots \mid \SuspDual{S}
 \AgdaName{DualStopAtMu}{dualG}{dualG} on communication heads}
 Figure~\ref{fig:conversion} defines the meaning of the operator by type
 conversion.
+For example, $\SuspDual{!\mathsf{int}.\End} \ConvS {?\mathsf{int}.\End}$
+(\AgdaName{Examples}{stopped-send-end}{stopped-send-end}), whereas
+duality stops at the binder of $\SBH$
+(\AgdaName{Examples}{stopped-bh}{stopped-bh}).
 We write $T \ConvT U$ for payload conversion
 and $S \ConvS R$ for session conversion.  Both judgments provide inductive
 definitions for congruence relations.  Payload conversion calls session
@@ -644,13 +650,8 @@ stopped operator denotes the same coinductive dual.
 \section{Examples}
 \label{sec:examples}
 
-The module \AgdaFile{Examples}{Examples} collects small communication examples
-and the legacy counterexample that motivated the design.  These examples are
-intended to serve two roles in the paper: compact sanity checks for the
-proposed operation, such as \AgdaName{Examples}{stopped-send-end}{stopped-send-end}
-and \AgdaName{Examples}{stopped-bh}{stopped-bh}, and evidence that the stopped
-presentation avoids an otherwise awkward duality-substitution interaction,
-captured by \AgdaName{Examples}{SubstitutionDualCounterexample.bh-not-involutive}{bh-not-involutive}.
+The module \AgdaFile{Examples}{Examples} collects communication examples
+and the counterexample to syntactic involution for duality by payload closure.
 
 
 
