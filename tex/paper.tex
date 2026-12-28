@@ -1,5 +1,5 @@
 % EPTCS-style scaffold for a PLACES research-paper submission.
-% PLACES 2026 allowed 8 pages for research papers, excluding bibliography and
+% PLACES 2027 allows 8 pages for research papers, excluding bibliography and
 % appendices. Keep the main body focused and put mechanization details that are
 % not needed for the core argument in the appendix.
 \documentclass[submission,copyright,creativecommons]{eptcs}
@@ -69,13 +69,14 @@
   }{#1}%
 }
 
-\title{Stopping Duality at $\mu$: Yet Another Approach to Recursive Session Types}
+\title{Lazy Duality for Equi-Recursive Session Types}
+\hypersetup{pdftitle={Lazy Duality for Equi-Recursive Session Types}}
 \author{Peter Thiemann
 \institute{University of Freiburg\\Freiburg, Germany}
 \email{thiemann@informatik.uni-freiburg.de}
 }
 
-\def\titlerunning{Stopping Duality at $\mu$}
+\def\titlerunning{Lazy Duality}
 \def\authorrunning{P. Thiemann}
 
 \newcommand{\Agda}{Agda}
@@ -104,8 +105,9 @@
 \newcommand{\MatchH}{\mathrel{\sim_H}}
 \newcommand{\Obs}{\mathrel{\Downarrow}}
 \newcommand{\CoDual}{\mathrel{\perp}}
-\newcommand{\StopDual}{\mathrel{\perp_{\mathsf{sd}}}}
+\newcommand{\LazyDual}{\mathrel{\perp_{\mathsf{ld}}}}
 \newcommand{\HDual}{\mathsf{dual}_H}
+\newcommand{\SmartDual}[1]{\mathsf{ld}(#1)}
 \newcommand{\coindrule}[2]{%
   \vcenter{\offinterlineskip
     \halign{\hfil$\displaystyle##$\hfil\cr
@@ -130,10 +132,10 @@
   an equi-recursive interpretation.
   Duality for these types is usually defined as a total syntactic operation on
   session types, which has led to problems in the past.
-  This paper explores a different design: duality is defined on the observable
-  communication structure and stops at $\mu$.  The resulting presentation avoids
+  This paper explores a different design, lazy duality: duality reduces on the
+  exposed communication structure and is suspended at $\mu$.  This presentation avoids
   problematic interactions between duality, substitution, and unfolding.
-  We give a mechanized development of this stopped-duality approach in \Agda{}
+  We give a mechanized development of this lazy-duality approach in \Agda{}
   and relate it to a coinductive ground-truth model.
 \end{abstract}
 
@@ -189,11 +191,12 @@ resulting dual twice need not recover the original syntax
 others~\cite{DBLP:journals/corr/abs-2004-01322} discuss the design space for
 duality operators comparing the approaches known at that time.
 
-This paper proposes another, simple alternative, a \emph{stopped-duality
+This paper proposes another, simple alternative, a \emph{lazy-duality
   operator} $\SuspDual{(-)}$.
 This operator acts syntactically on the finite communication
-prefix that is visible at 
-the top level and deliberately stops at recursive binders.  For the example
+prefix that is visible at the top level and suspends at recursive binders
+and variables. The laziness concerns recursive unfolding, not the evaluation
+strategy of the entire operator.  For the example
 above, $\SuspDual{\SBH}$ is not reduced by a syntactic rule for $\mu$.
 Instead,
 duality can only proceed \emph{after} unfolding $\SBH$ when an observation is required; at that
@@ -203,14 +206,15 @@ operator that traverses under $\mu$.
 
 \emph{Contributions}
 \begin{itemize}
-\item A stopped-duality operator for equi-recursive session types formalized
+\item A lazy-duality operator for equi-recursive session types formalized
   using type conversion;
-\item an \Agda{} formalization using rewrite rules for the observable duality
-  equations; and
-\item a mechanized comparison with coinductive duality representing ground truth.
+\item an \Agda{} formalization with an explicit suspended-dual constructor;
+\item a mechanized comparison with coinductive duality representing ground
+  truth; and
+\item a counterexample to completeness of finite conversion, proved in \Agda{}.
 \end{itemize}
 
-\section{Session Types With Stopped Duality}
+\section{Session Types With Lazy Duality}
 \label{sec:session-types}
 
 We start with some standard definitions.
@@ -232,7 +236,7 @@ variables, and recursive binders:
        \mid \oplus\{\ell_i:S_i\}_{i \in I}
        \mid \&\{\ell_i:S_i\}_{i \in I}
        \mid X
-       \mid \mu X.S.
+       \mid \mu X.H.
 \end{array}
 \]
 \AgdaCounterparts{indexed syntax
@@ -242,8 +246,13 @@ variables, and recursive binders:
 \AgdaName{Types.COI}{Type}{Type},
 \AgdaName{Types.COI}{STypeF}{STypeF}, and
 \AgdaName{Types.COI}{SType}{SType}}
-We assume that recursive types are contractive, that is, there are no types of
-the form $\mu X_1 \dots \mu X_n.X_j$, for some $1\le j\le n$.
+We use immediately guarded recursive types. Here $H$ ranges over the five
+head forms of session types (termination, input, output, selection, and
+branching), as specified in Figure~\ref{fig:duality}. This restriction
+ensures contractiveness by construction. A general contractive type may
+instead contain consecutive recursive binders before its first head.
+Such binders can be exposed by finite head unfolding, but the results here
+are stated for the immediately guarded representation.
 
 Write $\sem{-}$ for the standard equi-recursive interpretation of closed types
 as infinite (rational) trees.  Payload constructors and communication heads are
@@ -258,8 +267,8 @@ Plain $T,U$ and $S,R$ continue to range over syntactic $\mu$-types.
 \subsection{Ground Truth: Relational Duality}
 \label{sec:ground-truth}
 
-To compare the upcoming definition of stopped duality in
-\cref{sec:stopped-duality} with an extensional account, we use a coinductively
+To compare the upcoming definition of lazy duality in
+\cref{sec:lazy-duality} with an extensional account, we use a coinductively
 defined ground truth.  As payload types may contain channels, equivalence is staged.
 Figure~\ref{fig:ground-duality} first defines equivalence on payload types
 inductively, parameterized by a session relation; it then instantiates that
@@ -376,24 +385,32 @@ $\End$.  Payload types are left unchanged.
 Thus $\CoDual$ and $\InfDual{-}$ are relational and functional presentations
 of the same coinductive notion, up to session equivalence $\approx$.
 
-\subsection{Stopped Duality}
-\label{sec:stopped-duality}
+\subsection{Lazy Duality}
+\label{sec:lazy-duality}
 
-We add stopped duality to the syntax of session types.
+We add lazy duality to the syntax of session types.
 \[
 \begin{array}{rcl}
 S,R &::=& \cdots \mid \SuspDual{S}
 \end{array}
 \]
-\AgdaCounterparts{stopped duality
-\AgdaName{DualStopAtMu}{dualS}{dualS} on session terms and
-\AgdaName{DualStopAtMu}{dualG}{dualG} on communication heads}
+Its interpretation is $\sem{\SuspDual{S}}=\InfDual{\sem S}$.
+\AgdaCounterparts{explicit suspended dual
+\AgdaName{Types.IND1}{SType.suspended}{suspended} and lazy duality
+\AgdaName{Types.IND1}{dualS}{dualS} on session terms and
+\AgdaName{Types.IND1}{dualG}{dualG} on communication heads}
 Figure~\ref{fig:conversion} defines the meaning of the operator by type
 conversion.
-For example, $\SuspDual{!\mathsf{int}.\End} \ConvS {?\mathsf{int}.\End}$
-(\AgdaName{Examples}{stopped-send-end}{stopped-send-end}), whereas
-duality stops at the binder of $\SBH$
-(\AgdaName{Examples}{stopped-bh}{stopped-bh}).
+We distinguish the raw syntax $\SuspDual{S}$ from the smart constructor
+$\SmartDual{S}$ used in the mechanization. The latter applies the
+head equations recursively to exposed communication prefixes, leaving
+payloads unchanged, and returns a raw suspension at a binder, variable, or
+existing suspension. By the head equations and congruence,
+$\SuspDual{S}\ConvS\SmartDual{S}$.
+For example, $\SmartDual{!\mathsf{int}.\End} = {?\mathsf{int}.\End}$
+(\AgdaName{Examples}{lazy-send-end}{lazy-send-end}), whereas
+$\SmartDual{\SBH} = \SuspDual{\SBH}$
+(\AgdaName{Examples}{lazy-bh}{lazy-bh}).
 We write $T \ConvT U$ for payload conversion
 and $S \ConvS R$ for session conversion.  Both judgments provide inductive
 definitions for congruence relations.  Payload conversion calls session
@@ -401,7 +418,9 @@ conversion at channel types; session conversion calls payload conversion at
 input and output prefixes.
 \AgdaCounterparts{syntactic conversion judgments
 \AgdaName{Conversion}{ConvT}{ConvT} for payloads and
-\AgdaName{Conversion}{ConvS}{ConvS} for sessions}
+\AgdaName{Conversion}{ConvS}{ConvS} for sessions, with raw suspension
+congruence \AgdaName{Conversion}{ConvS.conv-suspended}{conv-suspended}
+and reduction \AgdaName{Conversion}{ConvS.conv-suspend-reduce}{conv-suspend-reduce}}
 
 \begin{figure}[tp]
 \footnotesize
@@ -439,7 +458,7 @@ input and output prefixes.
 \quad
 \dfrac{S \ConvS R}{\SuspDual{S} \ConvS \SuspDual{R}}
 \quad
-\dfrac{}{\mu X.S \ConvS S[\mu X.S/X]}
+\dfrac{}{\mu X.H \ConvS H[\mu X.H/X]}
 \\[3ex]
 \dfrac{T \ConvT U \quad S \ConvS R}{!T.S \ConvS !U.R}
 \quad
@@ -455,7 +474,7 @@ input and output prefixes.
 \end{array}
 \]
 \vspace{-0.5ex}\hrule\vspace{1ex}
-\noindent\textbf{3. Stopped-duality conversion axioms}
+\noindent\textbf{3. Lazy-duality conversion axioms}
 \begin{align*}
   \SuspDual{\End} &\ConvS \End
   & \SuspDual{!T.S} &\ConvS ?T.\SuspDual{S}
@@ -465,15 +484,15 @@ input and output prefixes.
   & \SuspDual{\&\{\ell_i:S_i\}_{i \in I}}
   &\ConvS \oplus\{\ell_i:\SuspDual{S_i}\}_{i \in I}
 \end{align*}
-\AgdaCounterparts{duality rewrite rules
-\AgdaName{DualStopAtMu}{dual-gdd}{dual-gdd},
-\AgdaName{DualStopAtMu}{dual-transmit}{dual-transmit},
-\AgdaName{DualStopAtMu}{dual-choice}{dual-choice}, and
-\AgdaName{DualStopAtMu}{dual-end}{dual-end}; conversion witnesses
+\AgdaCounterparts{definitional head equations
+\AgdaName{LazyDuality}{dual-gdd}{dual-gdd},
+\AgdaName{LazyDuality}{dual-transmit}{dual-transmit},
+\AgdaName{LazyDuality}{dual-choice}{dual-choice}, and
+\AgdaName{LazyDuality}{dual-end}{dual-end}; conversion witnesses
 \AgdaName{Conversion}{ConvS.conv-dual-transmit}{conv-dual-transmit},
 \AgdaName{Conversion}{ConvS.conv-dual-choice}{conv-dual-choice}, and
 \AgdaName{Conversion}{ConvS.conv-dual-end}{conv-dual-end}}
-\caption{Conversion for stopped-duality session types.  Compartment 3 is the
+\caption{Conversion for lazy-duality session types.  Compartment 3 is the
 only computational content of suspended duality.}
 \label{fig:conversion}
 \end{figure}
@@ -493,14 +512,29 @@ Bernardi-Hennessy example,
 thus the payload remains $\SBH$. Conversion exposes the
 communication structure on demand.
 
-Figure~\ref{fig:duality} defines the observational relation induced by
-stopped duality.  It observes the stopped dual $\SuspDual{S}$ and matches the
-resulting communication head against the other endpoint.
+Figure~\ref{fig:duality} defines observational lazy duality by exposing
+the heads of both endpoints and checking opposite communication directions.
+The continuation premise compares the original continuations by lazy
+duality. A suspension is observed by first exposing its argument's head
+and then applying head duality.
+
+Payload comparison in this figure uses syntactic coinductive session
+equivalence $\simeq$. It is defined by observing both endpoints as in
+Figure~\ref{fig:duality}, then applying the same-direction equivalence rules
+of Figure~\ref{fig:equivalence} to the resulting heads, with $\simeq$ on
+continuations and $\EqT{\simeq}$ on payloads. The payload rules of
+Figure~\ref{fig:equivalence} are instantiated on finite syntax for this purpose.
+The Agda development proves that $S\simeq R$ holds exactly when
+$\sem S\approx\sem R$ for closed types.
+\AgdaCounterparts{syntactic equivalence
+\AgdaName{Types.IND1}{Equiv}{Equiv}, preservation and reflection
+\AgdaName{LazyDualSoundness}{equiv-soundS}{equiv-soundS} and
+\AgdaName{LazyDualSoundness}{equiv-completeS}{equiv-completeS}}
 
 \begin{figure}[tp]
 \footnotesize
 \setlength{\arraycolsep}{0.7ex}
-\noindent\textbf{1. Sessions in head normal form $H, K$ and head duality: $\HDual(H)=S$}
+\noindent\textbf{1. Head forms $H, K$ and head duality: $\HDual(H)=K$}
 \begin{align*}
 H,K &::= \End \mid !T.S \mid ?T.S
       \mid \oplus\{\ell_i:S_i\}_{i \in I}
@@ -508,65 +542,64 @@ H,K &::= \End \mid !T.S \mid ?T.S
 \end{align*}
 \begin{align*}
 \HDual(\End) &= \End &
-\HDual(!T.S) &= ?T.\SuspDual{S} &
+\HDual(!T.S) &= ?T.\SmartDual{S} &
 \HDual(\oplus\{\ell_i:S_i\}_{i \in I}) &=
-  \&\{\ell_i:\SuspDual{S_i}\}_{i \in I} \\
+  \&\{\ell_i:\SmartDual{S_i}\}_{i \in I} \\
 &&
-\HDual(?T.S) &= !T.\SuspDual{S} &
+\HDual(?T.S) &= !T.\SmartDual{S} &
 \HDual(\&\{\ell_i:S_i\}_{i \in I}) &=
-  \oplus\{\ell_i:\SuspDual{S_i}\}_{i \in I}
+  \oplus\{\ell_i:\SmartDual{S_i}\}_{i \in I}
 \end{align*}
 \vspace{-0.5ex}\hrule\vspace{1ex}
-\noindent\textbf{2. Head matching of stopped-duality terms: $S \Obs H$}
+\noindent\textbf{2. Head observation: $S \Obs H$}
 \[
 \begin{array}{c}
 \dfrac{}{H \Obs H}
 \qquad
-\dfrac{S_0[\mu X.S_0/X] \Obs H}
-      {\mu X.S_0 \Obs H}
+\dfrac{}{\mu X.K \Obs K[\mu X.K/X]}
 \qquad
 \dfrac{S \Obs H}
       {\SuspDual{S} \Obs \HDual(H)}
 \end{array}
 \]
 \vspace{-0.5ex}\hrule\vspace{1ex}
-\noindent\textbf{3. Observational duality induced by stopped duality:
-  $H \MatchH K$,  $S \StopDual R$}
+\noindent\textbf{3. Observational duality induced by lazy duality:
+  $H \MatchH K$,  $S \LazyDual R$}
 \[
 \begin{array}{c}
 \dfrac{}{\End \MatchH \End}
 \qquad
-\dfrac{T \EqT{\approx} U \quad S \StopDual R}
-      {!T.S \MatchH !U.R}
+\dfrac{T \EqT{\simeq} U \quad S \LazyDual R}
+      {!T.S \MatchH ?U.R}
 \qquad
-\dfrac{T \EqT{\approx} U \quad S \StopDual R}
-      {?T.S \MatchH ?U.R}
+\dfrac{T \EqT{\simeq} U \quad S \LazyDual R}
+      {?T.S \MatchH !U.R}
 \\[3ex]
-\dfrac{\forall i \in I.\ S_i \StopDual R_i}
+\dfrac{\forall i \in I.\ S_i \LazyDual R_i}
       {\oplus\{\ell_i:S_i\}_{i \in I} \MatchH
-       \oplus\{\ell_i:R_i\}_{i \in I}}
-\qquad
-\dfrac{\forall i \in I.\ S_i \StopDual R_i}
-      {\&\{\ell_i:S_i\}_{i \in I} \MatchH
        \&\{\ell_i:R_i\}_{i \in I}}
+\qquad
+\dfrac{\forall i \in I.\ S_i \LazyDual R_i}
+      {\&\{\ell_i:S_i\}_{i \in I} \MatchH
+       \oplus\{\ell_i:R_i\}_{i \in I}}
 \\[3ex]
-\coindrule{\SuspDual{S} \Obs H
+\coindrule{S \Obs H
            \quad R \Obs K
           \quad H \MatchH K}
-          {S \StopDual R}
+          {S \LazyDual R}
 \end{array}
 \]
 \AgdaCounterparts{newest-variable substitution and unrolling
 \AgdaName{Types.IND1}{subst0}{subst0},
 \AgdaName{Types.IND1}{unrollG}{unrollG},
 \AgdaName{Types.IND1}{unroll}{unroll}, and
-\AgdaName{Types.IND1}{unfold}{unfold}; stopped duality
-\AgdaName{DualStopAtMu}{StopDualG}{StopDualG} and
-\AgdaName{DualStopAtMu}{StopDual}{StopDual}}
-\caption{Stopped duality.  Observation unfolds recursive types before
-$\HDual$ switches the visible action.  The head-matching relation $\MatchH$
-compares payloads with type equivalence from Figure~\ref{fig:equivalence} and
-continues coinductively through $\StopDual$.}
+\AgdaName{Types.IND1}{unfold}{unfold}; lazy duality
+\AgdaName{LazyDuality}{LazyDualG}{LazyDualG} and
+\AgdaName{LazyDuality}{LazyDual}{LazyDual}}
+\caption{Lazy duality on closed types. Observation exposes the guarded
+head and interprets suspensions using $\HDual$. The head relation $\MatchH$
+checks opposite directions and equivalent payloads, and continues
+coinductively through $\LazyDual$.}
 \label{fig:duality}
 \end{figure}
 
@@ -577,7 +610,7 @@ continues coinductively through $\StopDual$.}
 Conversion and equivalence have different roles.  Figure~\ref{fig:conversion}
 defines conversion $\ConvT,\ConvS$ as a syntactic equality judgment for the
 extended grammar with suspended duals; it includes $\mu$-unfolding and the
-stopped-duality axioms and is intended for type checking.  The parameterized
+lazy-duality axioms and is intended for type checking.  The parameterized
 equivalence $\EqT{\rho}$ and its coinductive session instance $\approx$ are
 extensional relations used to compare behavior after interpretation.  Their
 connection is semantic soundness.
@@ -601,182 +634,110 @@ S \ConvS R
 \AgdaName{Conversion}{dual-transmit-adequacy}{dual-transmit-adequacy},
 \AgdaName{Conversion}{dual-choice-adequacy}{dual-choice-adequacy}, and
 \AgdaName{Conversion}{dual-end-adequacy}{dual-end-adequacy}}
-The inductive conversion judgment is not complete for regular-tree
-equality.  For example, coinductive stopped duality can relate
-$S_1 = \mu X.?\,\mathsf{Unit}.X$ to
-$S_2 = \mu X.! \,\mathsf{Unit}.! \,\mathsf{Unit}.X$, but $\SuspDual{S_1}$ is not
-convertible to $S_2$: the observation repeats
-coinductively after one step on the left and two on the right.
+The inductive conversion judgment is incomplete for regular-tree equality.
+Let $S_1 = \mu X.?\,\mathbf{1}.X$ and
+$S_2 = \mu X.!\,\mathbf{1}.!\,\mathbf{1}.X$. We have
+$S_1\LazyDual S_2$, but $\SuspDual{S_1}\not\ConvS S_2$.
+The negative result uses a finite syntactic invariant. Erase payloads and
+directions, retain transmissions, binders, variables and suspensions, and
+collapse choices and $\End$ to a terminal marker. Following this transmission
+spine either reaches the marker, exits through a free variable after a
+number of transmissions, or enters a cycle of a given length. A suspension
+preserves the trace, and a binder turns an exit through its bound variable
+into a cycle of the corresponding length. Prefixing a transmission changes
+the distance to a free variable but leaves cycle lengths unchanged.
+Substitution composes these traces, so one-step unrolling preserves the
+trace. Induction on conversion then proves trace preservation, including
+symmetry, transitivity, and duality congruence. The two sides of the putative
+conversion have cycle lengths one and two, respectively.
 \AgdaCounterparts{counterexample
 \AgdaName{Examples}{ConversionCounterexample.recv-loop}{recv-loop} and
 \AgdaName{Examples}{ConversionCounterexample.send-loop2}{send-loop2};
 \AgdaName{Examples}{ConversionCounterexample.dual-recv-loop-step}{dual-step}
 and \AgdaName{Examples}{ConversionCounterexample.send-loop2-step}{send-step};
 \AgdaName{Examples}{ConversionCounterexample.recv-loop-dual-send-loop2}
-{sd-proof} and
+{ld-proof} and
 \AgdaName{Examples}{ConversionCounterexample.recv-loop-dual-send-loop2-coi}
-{coi-proof}}
+{coi-proof}; trace invariant
+\AgdaName{ConversionSpine}{conv-preserves-trace}{trace-preservation},
+\AgdaName{ConversionCompletenessCounterexample}{erase-conv}{erasure},
+\AgdaName{ConversionCompletenessCounterexample}{dual-equivalent}{tree-equivalence},
+and \AgdaName{ConversionCompletenessCounterexample}{raw-not-convertible}{non-convertibility}}
 
 
-The stopped relation, the coinductive ground truth, and the stopped-duality
-operator coincide on closed session types.
+The observational lazy-duality relation, the coinductive ground truth, and the
+lazy-duality operator coincide on closed session types.
 \begin{theorem}[master comparison]
 \label{thm:master-comparison}
-For all closed session types $S$ and $R$, the following statements are
+For all closed extended session types $S$ and $R$, the following statements are
 equivalent:
 \[
 \begin{array}{ll}
-\mathrm{(i)}   & S \StopDual R,\\[0.35ex]
+\mathrm{(i)}   & S \LazyDual R,\\[0.35ex]
 \mathrm{(ii)}  & \sem{S} \CoDual \sem{R},\\[0.35ex]
 \mathrm{(iii)} & \InfDual{\sem{S}} \approx \sem{R},\\[0.35ex]
-\mathrm{(iv)}  & \sem{\SuspDual{S}} \approx \sem{R}.
+\mathrm{(iv)}  & \sem{\SmartDual{S}} \approx \sem{R}.
 \end{array}
 \]
 \end{theorem}
 \AgdaCounterparts{the fields
-\AgdaName{ConversionStopDualSoundness}{MasterComparison.sd-coi}{sd-coi},
-\AgdaName{ConversionStopDualSoundness}{MasterComparison.sd-functional}{sd-functional},
+\AgdaName{ConversionLazyDualSoundness}{MasterComparison.ld-coi}{ld-coi},
+\AgdaName{ConversionLazyDualSoundness}{MasterComparison.ld-functional}{ld-functional},
 and
-\AgdaName{ConversionStopDualSoundness}{MasterComparison.sd-stopped-coi}{sd-stopped-coi}
+\AgdaName{ConversionLazyDualSoundness}{MasterComparison.ld-lazy-coi}{ld-lazy-coi}
 of the record
-\AgdaName{ConversionStopDualSoundness}{MasterComparison}{MasterComparison}, with
-proof \AgdaName{ConversionStopDualSoundness}{master-comparison}{master-comparison}}
-The equivalence between (i) and (ii) calibrates observational stopped duality
+\AgdaName{ConversionLazyDualSoundness}{MasterComparison}{MasterComparison}, with
+proof \AgdaName{ConversionLazyDualSoundness}{master-comparison}{master-comparison}}
+The equivalence between (i) and (ii) calibrates observational lazy duality
 against the coinductive relation.  Statement (iii) replaces relational
 duality by the functional coinductive dual.  Statement (iv) says that the
-stopped operator denotes the same coinductive dual.
+lazy operator denotes the same coinductive dual.
 
 %\FloatBarrier
 \section{Mechanization}
 \label{sec:mechanization}
 
-The presentation of types and session types in the mechanization relies on de
-Bruijn indices to represent variables, it separates session and branching
-structure, and enforces contractiveness of recursive types by construction.
-Identifiers marked by \AgdaHen{} link to generated \Agda{} HTML.  The links
-resolve when the accompanying archive is unpacked next to the PDF, creating a
-sibling directory \texttt{src/}.
+The entire main development checks with Agda 2.9.0 and standard library 2.4.1
+under \texttt{--safe} and uses no postulates.
+Appendix~\ref{app:mechanization-map} links the proofs to their Agda definitions;
+Appendix~\ref{app:renaming-substitution} covers renaming, substitution, and
+branch vectors.
 
-The mechanization represents the stopped-duality conversion axioms as rewrite
-rules \cite{cockx:LIPIcs.TYPES.2019.2,10.1145/3434341} for \AgdaName{DualStopAtMu}{dualS}{dualS} and
-\AgdaName{DualStopAtMu}{dualG}{dualG}.  The formal soundness proof proceeds by
-induction on \AgdaName{Conversion}{ConvT}{ConvT} and
-\AgdaName{Conversion}{ConvS}{ConvS}.  The stopped-duality cases are discharged
-by definitional equality before the semantic comparison is applied; the
-$\mu$-rule uses the adequacy of syntactic unrolling for the stack
-interpretation.  The remaining difference is structural: conversion is an
-inductive syntactic judgment with explicit rules for suspended duals, whereas
-equivalence is coinductive, parameterized by a session relation, and stated
-after interpretation.
+\paragraph{Why suspend duality?}
+An open variable has no visible direction to reverse. We therefore
+suspend duality at variables and preserve suspensions during substitution.
+At a binder the stack stores the recursive body with its environment.
+A variable retrieves that body, and a suspension switches between ordinary
+and dual interpretation. The dual mode reverses
+the direction of communication but interprets payloads in the ordinary mode.
+Since suspensions can nest, we prove both directions together by guarded
+corecursion: dualizing the tree produced by either mode yields the tree
+produced by the other. Reducing visible heads preserves this interpretation,
+so \AgdaName{LazyDuality}{ground}{ground} gives
+$\sem{\SmartDual{S}} \approx \InfDual{\sem{S}}$.
 
+\paragraph{Comparing the definitions.}
+The key to Theorem~\ref{thm:master-comparison} is
+\AgdaName{LazyDualSoundness}{unfold-sound}{unfold-sound}: unfolding a closed session type
+exposes the same head as forcing its stack interpretation.
+For soundness, we use the observations as a coinductive proof of tree
+duality, allowing equivalent subtrees at each step. For completeness, we
+relate closed terms whenever their interpretations are dual. At a transmission,
+we must recover $T \EqT{\simeq} U$ from $\sem{T} \EqT{\approx} \sem{U}$
+to apply the observational rule. This proves (i)$\Leftrightarrow$(ii).
+Relational duality determines the functional dual up to equivalence,
+giving (ii)$\Leftrightarrow$(iii). Replacing $\InfDual{\sem{S}}$ by the
+equivalent tree $\sem{\SmartDual{S}}$ gives (iii)$\Leftrightarrow$(iv).
 
-Figure~\ref{fig:ground-duality} has a direct counterpart in
-\AgdaFile{Types.COI}{Types.COI}: \AgdaName{Types.COI}{DualD}{DualD} relates
-opposite directions, \AgdaName{Types.COI}{DualF}{DualF} relates one layer of
-communication structure, and the coinductive record
-\AgdaName{Types.COI}{Dual}{Dual} defines the relation $\CoDual$.  The same
-module implements the auxiliary relations from Figure~\ref{fig:equivalence}
-as \AgdaName{Types.COI}{EquivT}{EquivT},
-\AgdaName{Types.COI}{EquivF}{EquivF}, and
-\AgdaName{Types.COI}{Equiv}{Equiv}.
-
-The module \AgdaFile{DualStopAtMu}{DualStopAtMu} postulates the stopped
-operators \AgdaName{DualStopAtMu}{dualS}{dualS} and
-\AgdaName{DualStopAtMu}{dualG}{dualG} and gives their observable equations as
-rewrite rules for the \AgdaName{DualStopAtMu}{dual-transmit}{transmit},
-\AgdaName{DualStopAtMu}{dual-choice}{choice}, and
-\AgdaName{DualStopAtMu}{dual-end}{end} cases.  Additional force equations for
-\AgdaName{DualStopAtMu}{dual-rec-force}{rec} and
-\AgdaName{DualStopAtMu}{dual-var-force}{var} expose the behavior at recursive
-binders and variables after interpretation in the coinductive model.
-The theorem \AgdaName{DualStopAtMu}{ground}{ground} supplies the equivalence
-between statements (iii) and (iv) in Theorem~\ref{thm:master-comparison}.
-
-The module \AgdaFile{Conversion}{Conversion} gives the syntactic conversion
-judgments \AgdaName{Conversion}{ConvT}{ConvT} and
-\AgdaName{Conversion}{ConvS}{ConvS}.  Its soundness proof is split into
-\AgdaName{Conversion}{convT-sound}{convT-sound} for payload conversion and
-\AgdaName{Conversion}{convS-sound}{convS-sound} for session conversion.  The
-stopped-duality conversion axioms are also exposed as definitional adequacy
-lemmas such as
-\AgdaName{Conversion}{dual-transmit-adequacy}{dual-transmit-adequacy}.
-
-The module \AgdaFile{DualStopAtMu}{DualStopAtMu} also packages the
-observational relation from
-Figure~\ref{fig:duality} as the separately named coinductive record
-\AgdaName{DualStopAtMu}{StopDual}{StopDual},
-with operator notation corresponding to $\StopDual$.  Its observation field
-unfolds both closed endpoints and returns one
-\AgdaName{DualStopAtMu}{StopDualG}{StopDualG} layer.  The constructors
-\AgdaName{DualStopAtMu}{StopDualG.sd-transmit}{sd-transmit},
-\AgdaName{DualStopAtMu}{StopDualG.sd-choice}{sd-choice}, and
-\AgdaName{DualStopAtMu}{StopDualG.sd-end}{sd-end} fuse the observation and
-head-matching parts of the figure: they require opposite visible directions,
-equivalent payload types, and recursively
-\AgdaName{DualStopAtMu}{StopDual}{StopDual}-related continuations.  It also
-provides symmetry
-\AgdaMathName{DualStopAtMu}{2593}{$\mathsf{symm}$} and inversion
-\AgdaMathName{DualStopAtMu}{3103}{$\mathsf{inv}$} lemmas.
-
-The Agda file \AgdaFile{StopDualSoundness}{SDS} mechanizes the equivalence
-between statements (i) and (ii) in Theorem~\ref{thm:master-comparison}.
-The main technical bridge,
-\AgdaName{StopDualSoundness}{unfold-sound}{unfold-sound}, identifies
-syntactic one-step unfolding with forcing the stack interpretation.  The
-one-step forms are \AgdaName{StopDualSoundness}{sd-soundG}{sd-soundG} and
-\AgdaName{StopDualSoundness}{sd-completeG}{sd-completeG}.  The soundness
-direction is organized by the auxiliary coalgebras
-\AgdaName{StopDualSoundness}{EqRel}{EqRel} and
-\AgdaName{StopDualSoundness}{SdRel}{SdRel}; these relations close the proof
-under coinductive equivalence and duality while allowing intermediate
-equivalence transports.  The completeness direction uses
-\AgdaName{StopDualSoundness}{EqCompleteRel}{EqCompleteRel} and
-\AgdaName{StopDualSoundness}{SdCompleteRel}{SdCompleteRel} to reflect the
-coinductive observations back to the syntactic relation.  Its payload case
-depends on \AgdaName{StopDualSoundness}{equiv-completeT}{equiv-completeT},
-because stopped duality stores payload comparison in the inductive syntax
-whereas the ground-truth relation produces payload equivalence after
-interpretation.
-
-The comparison file \AgdaFile{ConversionStopDualSoundness}{CSDS} packages the
-link between conversion and observational stopped duality.  The theorem
-\AgdaName{ConversionStopDualSoundness}{conv-dual-sound-sd}{conv-dual-sound-sd}
-derives $S \StopDual R$ from a conversion proof
-$\SuspDual{S} \ConvS R$.  The formalization also proves a closed-syntax
-reflection result, recorded as
-\AgdaName{ConversionStopDualSoundness}{MasterComparison.sd-stopped-syntax}{sd-stopped-syntax}.
-It combines
-\AgdaName{StopDualSoundness}{sd-sound}{sd-sound}, the coinductive
-functional/relational duality lemma
-\AgdaName{Types.COI}{dual-completeS}{dual-completeS}, the ground theorem
-\AgdaName{DualStopAtMu}{ground}{ground}, soundness and reflection of
-syntactic equivalence through
-\AgdaName{StopDualSoundness}{equiv-soundS}{equiv-soundS} and
-\AgdaName{StopDualSoundness}{equiv-completeS}{equiv-completeS}, and transport
-of coinductive duality along equivalence.  The
-\AgdaName{ConversionStopDualSoundness}{MasterComparison}{record} and
-\AgdaName{ConversionStopDualSoundness}{master-comparison}{proof}
-package the components of Theorem~\ref{thm:master-comparison} together with
-this extra syntactic component.
-
-The mechanization also contains full renamings and simultaneous substitutions
-for the de Bruijn representation in \AgdaFile{Types.IND1}{Types.IND1}.
-Renamings are represented by \AgdaName{Types.IND1}{Ren}{Ren} and implemented
-by \AgdaName{Types.IND1}{renameS}{renameS},
-\AgdaName{Types.IND1}{renameG}{renameG}, and
-\AgdaName{Types.IND1}{renameT}{renameT}; simultaneous substitutions are
-represented by \AgdaName{Types.IND1}{Sub}{Sub} and implemented by
-\AgdaName{Types.IND1}{substS}{substS},
-\AgdaName{Types.IND1}{substG}{substG}, and
-\AgdaName{Types.IND1}{substT}{substT}.  Substitution for the newest variable
-is \AgdaName{Types.IND1}{subst0}{subst0}; the canonical one-step unfolding
-operations are \AgdaName{Types.IND1}{unrollG}{unrollG} and
-\AgdaName{Types.IND1}{unroll}{unroll}, with closed observation through
-\AgdaName{Types.IND1}{unfold}{unfold}.  Every type representation now
-contains the arrow constructor \texttt{TFun}; the constructor is covered by
-renaming, substitution, embeddings between representations, type equivalence
-and its proofs, message closure, and congruence contexts.
-
+\paragraph{Conversion soundness.}
+We prove Theorem~\ref{thm:conversion-soundness} by mutual induction on
+payload (\AgdaName{Conversion}{ConvT}{ConvT}) and session
+(\AgdaName{Conversion}{ConvS}{ConvS}) conversion derivations.
+The head equations of lazy duality hold by definition, so reflexivity suffices. For the $\mu$-rule,
+we show that syntactic unrolling preserves the stack interpretation.
+For closed $S$ and $R$, $\SmartDual{S} \ConvS R$ thus implies
+$\sem{\SmartDual{S}} \approx \sem{R}$. Theorem~\ref{thm:master-comparison}
+then yields $S \LazyDual R$ (\AgdaName{ConversionLazyDualSoundness}{conv-dual-sound-ld}{conv-dual-sound-ld}).
 
 \section{Related Work}
 \label{sec:related-work}
@@ -808,7 +769,7 @@ Gay, Thiemann, and Vasconcelos surveyed this design space in ``Duality of
 Session Types: The Final Cut'' \cite{DBLP:journals/corr/abs-2004-01322}.  That
 paper compares syntactic duality operators and duality relations for recursive
 session types and identifies formulations that avoid the Bernardi-Hennessy
-failure.  Stopped duality gives a different presentation of the same problem:
+failure.  Lazy duality gives a different presentation of the same problem:
 instead of repairing the traversal under $\mu$, it removes that traversal from
 the duality operator.  Duality is reduced only at observable communication
 heads, while recursive unfolding is handled by conversion and by the
@@ -820,31 +781,31 @@ There is also related work on defining duality directly as a relation.
 Bernardi, Dardha, Gay, and Kouzapas study duality relations for session types
 \cite{BernardiDGK14}.  The coinductive relation $\CoDual$ used here is in that
 spirit: it is a relational specification of peer behavior over infinite
-session trees.  The stopped-duality operator provides a simple approach that we
+session trees.  The lazy-duality operator provides a simple approach that we
 prove correct with respect to the relation.
 
 The mechanized part follows standard representations of binding with de Bruijn
 indices and simultaneous substitutions, but its proof obligations are shaped
-by equi-recursive interpretation.  The Agda formalization \cite{agda} uses
-rewrite rules \cite{cockx:LIPIcs.TYPES.2019.2,10.1145/3434341} for the computational cases of stopped duality and coinductive
-records for the infinite-tree model.  Thus, we obtain executable conversion
-principles for the finite syntax and a mechanically checked bridge to the
-coinductive semantics.
+by equi-recursive interpretation. The Agda formalization \cite{agda} uses
+explicit suspensions, structural head reduction, and coinductive records for
+the infinite-tree model. User-defined rewrite rules
+\cite{cockx:LIPIcs.TYPES.2019.2,10.1145/3434341} offer a further way to expose
+the computational head equations to definitional equality.
 
 \section{Conclusion}
 \label{sec:conclusion}
 
-Stopped duality is a new alternative presentation of duality for equi-recursive
+Lazy duality is a new alternative presentation of duality for equi-recursive
 session types with higher-order channels.  Its computation is confined
 to observable communication heads; recursive types are unfolded through
-conversion and observation.  Stopped duality is equivalent to other sound
-definitions and it gives rise to an elegant mechanization in a proof assistant
-like Agda that supports rewriting.
+conversion and observation.  Lazy duality is equivalent to other sound
+definitions and gives rise to a mechanization using ordinary inductive
+syntax and guarded corecursion in Agda.
 
-The Agda development validates stopped duality against a coinductive
+The Agda development validates lazy duality against a coinductive
 ground-truth model.  The master comparison theorem relates observational
-stopped duality, relational coinductive duality, the functional coinductive
-dual, and the interpretation of stopped duality.  Conversion soundness is a
+lazy duality, relational coinductive duality, the functional coinductive
+dual, and the interpretation of lazy duality.  Conversion soundness is a
 foundation for type-checking.
 
 \bibliographystyle{eptcs}
@@ -853,47 +814,153 @@ foundation for type-checking.
 \appendix
 
 \section{Mechanization Map}
+\label{app:mechanization-map}
 
+Identifiers marked by \AgdaHen{} link to generated \Agda{} HTML.  The links
+resolve when the accompanying archive is unpacked next to the PDF, creating a
+sibling directory \texttt{src/}. For the two relations in
+Theorem~\ref{thm:master-comparison}, start with \AgdaFile{LazyDuality}{LazyDuality} and \AgdaFile{Types.COI}{COI}.
+For conversion soundness see \AgdaFile{Conversion}{Conversion}; for the comparison proofs see
+\AgdaFile{LazyDualSoundness}{LDS} and \AgdaFile{ConversionLazyDualSoundness}{CLDS}.
 For the worked examples, see \AgdaFile{Examples}{Examples}.
-The current development consists of the following files:
+
+\paragraph{Syntax and interpretation.}
 \begin{itemize}
-\item \AgdaFile{Types.Direction}{Direction}: send/receive
-  directions and their involution;
-\item \AgdaFile{Types.IND1}{IND1}: indexed recursive syntax,
-  renamings, substitutions, weakening, and syntactic equivalence;
-\item \AgdaFile{Types.COI}{COI}: coinductive session trees,
-  equivalence, relational duality, and functional duality;
-\item \AgdaFile{Types.Tail1}{Tail1}: tail-recursive syntax used by
-  the stack interpretation and message-closure examples;
-\item \AgdaFile{DualTail1}{DualTail1}: stack-based interpretation of
-  recursive syntax into the coinductive model;
-\item \AgdaFile{DualStopAtMu}{DualStopAtMu}: stopped duality,
-  confluence-checked rewrite rules, observational stopped duality, and the
-  ground comparison with functional coinductive duality;
-\item \AgdaFile{Conversion}{Conversion}: syntactic conversion judgments,
-  unrolling adequacy, and conversion soundness;
-\item \AgdaFile{StopDualSoundness}{StopDualSoundness}: soundness and
-  completeness of observational stopped duality with respect to coinductive
-  relational duality;
-\item \AgdaFile{ConversionStopDualSoundness}{ConversionStopDualSoundness}:
-  conversion, stopped duality, syntactic equivalence, and the master
-  comparison theorem;
+\item \AgdaFile{Types.IND1}{IND1} uses de Bruijn indices and restricts recursive bodies to
+  session heads. It defines substitution, weakening, and syntactic equivalence.
+  The operators \AgdaName{Types.IND1}{dualS}{dualS} and \AgdaName{Types.IND1}{dualG}{dualG} reduce visible heads and suspend duality
+  at binders, variables, and existing suspensions.
+\item \AgdaFile{Types.COI}{Types.COI} implements Figure~\ref{fig:ground-duality}:
+  \AgdaName{Types.COI}{DualD}{DualD} relates opposite directions, \AgdaName{Types.COI}{DualF}{DualF} compares one layer of
+  communication, and \AgdaName{Types.COI}{Dual}{Dual} defines $\CoDual$ coinductively.
+  \AgdaName{Types.COI}{EquivT}{EquivT}, \AgdaName{Types.COI}{EquivF}{EquivF}, and \AgdaName{Types.COI}{Equiv}{Equiv} implement Figure~\ref{fig:equivalence}.
+  The lemma \AgdaName{Types.COI}{dual-completeS}{dual-completeS} turns relational duality into equivalence with
+  the functional dual.
+\item \AgdaFile{DualTail1}{DualTail1} interprets recursive syntax using a stack. The two modes are
+  \AgdaName{DualTail1}{ind2coiS}{ind2coiS} for ordinary interpretation and \AgdaName{DualTail1}{ind2coiDualS}{ind2coiDualS} for dual interpretation.
+  \AgdaFile{Types.Tail1}{Tail1} defines the tail-recursive syntax used in the message-closure examples.
+\end{itemize}
+
+\paragraph{Duality and soundness.}
+\begin{itemize}
+\item \AgdaFile{LazyDuality}{LazyDuality} defines the observational relation \AgdaName{LazyDuality}{LazyDual}{LazyDual}
+  of Figure~\ref{fig:duality}. Observing a proof unfolds both endpoints
+  and exposes a \AgdaName{LazyDuality}{LazyDualG}{LazyDualG} layer: \AgdaName{LazyDuality}{LazyDualG.ld-transmit}{ld-transmit}, \AgdaName{LazyDuality}{LazyDualG.ld-choice}{ld-choice}, or \AgdaName{LazyDuality}{LazyDualG.ld-end}{ld-end}.
+  Corresponding continuations are related by \AgdaName{LazyDuality}{LazyDual}{LazyDual}. The module proves
+  symmetry (\AgdaMathName{LazyDuality}{\%E2\%8A\%A5ld-symm}{$\mathsf{symm}$}) and involution up to equivalence (\AgdaMathName{LazyDuality}{\%E2\%8A\%A5ld-inv}{$\mathsf{inv}$}).
+  The two stack modes are dual by guarded corecursion
+  (\AgdaName{LazyDuality}{groundRaw}{groundRaw} and \AgdaName{LazyDuality}{groundRawInv}{groundRawInv}).
+\item \AgdaFile{Conversion}{Conversion} defines payload and session conversion
+  (\AgdaName{Conversion}{ConvT}{ConvT} and \AgdaName{Conversion}{ConvS}{ConvS}). The proofs \AgdaName{Conversion}{convT-sound}{convT-sound} and \AgdaName{Conversion}{convS-sound}{convS-sound} establish
+  Theorem~\ref{thm:conversion-soundness}. The head equations hold by
+  definition, as illustrated by \AgdaName{Conversion}{dual-transmit-adequacy}{dual-transmit-adequacy}.
+\item \AgdaFile{LazyDualSoundness}{LazyDualSoundness} proves (i)$\Leftrightarrow$(ii) in
+  Theorem~\ref{thm:master-comparison}. The one-step proofs are
+  \AgdaName{LazyDualSoundness}{ld-soundG}{ld-soundG} and \AgdaName{LazyDualSoundness}{ld-completeG}{ld-completeG}. Soundness uses \AgdaName{LazyDualSoundness}{EqRel}{EqRel} and \AgdaName{LazyDualSoundness}{LdRel}{LdRel}
+  to allow intermediate equivalences. For completeness,
+  \AgdaName{LazyDualSoundness}{EqCompleteRel}{EqCompleteRel} and \AgdaName{LazyDualSoundness}{LdCompleteRel}{LdCompleteRel} pull back equivalence and duality along the
+  interpretation, and \AgdaName{LazyDualSoundness}{equiv-completeT}{equiv-completeT} reflects payload equivalence.
+\item \AgdaFile{ConversionLazyDualSoundness}{ConversionLazyDualSoundness} assembles Theorem~\ref{thm:master-comparison}
+  (\AgdaName{ConversionLazyDualSoundness}{MasterComparison}{record} and \AgdaName{ConversionLazyDualSoundness}{master-comparison}{proof}). Its additional field \AgdaName{ConversionLazyDualSoundness}{MasterComparison.ld-lazy-syntax}{ld-lazy-syntax} characterizes
+  $S \LazyDual R$ by $\SmartDual{S} \simeq R$ on closed syntax.
+  The proof combines \AgdaName{LazyDualSoundness}{ld-sound}{ld-sound} and \AgdaName{LazyDuality}{ground}{ground} with two lemmas:
+  \AgdaName{LazyDualSoundness}{equiv-soundS}{equiv-soundS} preserves syntactic equivalence under interpretation, and
+  \AgdaName{LazyDualSoundness}{equiv-completeS}{equiv-completeS} reflects it.
+\end{itemize}
+
+\paragraph{Examples and supporting modules.}
+\begin{itemize}
 \item \AgdaFile{ConversionCompletenessCounterexample}
   {conversion counterexample}: the period-collapse example
   showing that inductive conversion does not capture all coinductive
-  regular-tree behavior;
+  regular-tree behavior.
+\item \AgdaFile{ConversionSpine}{ConversionSpine}: finite transmission
+  traces and their invariance under conversion, checked in safe Agda.
 \item \AgdaFile{MessageClosure}{MessageClosure}: translation from open
-  recursive syntax to tail syntax with closed channel payloads;
+  recursive syntax to tail syntax with closed channel payloads.
 \item \AgdaFile{Examples}{Examples} collects communication examples,
   the Bernardi--Hennessy type, and a proof that closing payloads before
-  dualizing can break syntactic involution; and
-\item \AgdaFile{Auxiliary.Extensionality}{Extensionality}: the
-  functional extensionality postulate used by syntax-manipulation lemmas.
+  dualizing can break syntactic involution.
+\item \AgdaFile{Types.Direction}{Direction} defines send and receive as booleans and dualization as negation.
+\item \AgdaFile{Auxiliary.FinProperties}{Auxiliary.FinProperties} proves the index equations for weakening.
+\item \AgdaFile{Auxiliary.VecProperties}{Auxiliary.VecProperties} relates branch traversals to vector maps and proves
+  lifting and reflection for pointwise relations.
 \end{itemize}
 
 The repository also retains older or out-of-focus developments:
 \texttt{Types/IND.agda}, \texttt{Duality.agda}, \texttt{DualRel.agda},
-\texttt{STypeCongruence.agda}, and the modules under \texttt{OutOfFocus/}.
+\texttt{STypeCongruence.agda}, \texttt{Auxiliary/Extensionality.agda},
+and the modules under \texttt{OutOfFocus/}.
 They are not used by the results stated in this paper.
+
+\section{Renaming, Substitution, and Branch Vectors}
+\label{app:renaming-substitution}
+
+In \AgdaFile{Types.IND1}{Types.IND1}, a renaming environment
+(\AgdaName{Types.IND1}{Ren}{Ren}) maps de Bruijn indices to indices, whereas
+a substitution environment (\AgdaName{Types.IND1}{Sub}{Sub}) maps them to
+session types. Both use the standard library's
+\AgdaName{Data.Vec.Functional}{Vector}{Vector}, a function on finite indices.
+
+The record \AgdaName{Types.IND1}{Substitution}{Substitution} defines one
+traversal for session types (\AgdaName{Types.IND1}{Substitution.applyS}{applyS}),
+heads (\AgdaName{Types.IND1}{Substitution.applyG}{applyG}), payload types
+(\AgdaName{Types.IND1}{Substitution.applyT}{applyT}), and branch vectors
+(\AgdaName{Types.IND1}{Substitution.applyV}{applyV}).
+For renaming, \AgdaName{Types.IND1}{indexSub}{indexSub} interprets each
+index as a variable and uses \AgdaName{Data.Fin.Base}{lift}{lift} under a binder.
+For simultaneous substitution, \AgdaName{Types.IND1}{sessionSub}{sessionSub}
+uses the session type at each index directly. Under a binder,
+\AgdaName{Types.IND1}{liftSub}{liftSub} maps the successor renaming over the
+environment and prepends the bound variable.
+Since lifting preserves pointwise equality
+(\AgdaName{Types.IND1}{Substitution.lift-cong}{lift-cong}), both operations
+share the same congruence proof
+(\AgdaName{Types.IND1}{Substitution.apply-congS}{apply-congS} for session types)
+and the same proof that branch traversal agrees with \texttt{Vec.map}
+(\AgdaName{Types.IND1}{Substitution.applyV-map}{applyV-map}).
+
+We represent finite choices by length-indexed vectors and relate corresponding
+branches with the library's \texttt{Pointwise} relation. We traverse these
+vectors explicitly when a higher-order call to \texttt{Vec.map} would hide
+structural descent or guardedness from Agda's checker. To reuse the library's
+vector lemmas, we prove that each such traversal satisfies the empty and
+cons equations of \texttt{map}. The lemma
+\AgdaName{Auxiliary.VecProperties}{map-unique}{map-unique} then identifies
+the traversal with \texttt{map} by the universality of \texttt{foldr}.
+
+The \AgdaName{Types.IND1}{Renaming}{Renaming} record adds the composition
+law (\AgdaName{Types.IND1}{rename-composeS}{rename-composeS} for session types)
+to the renaming operation and its congruence proof.
+Its lemma \AgdaName{Types.IND1}{Renaming.rename-square}{rename-square}
+states that two sequences of renamings yield propositionally equal terms
+whenever their composites agree pointwise on indices.
+The four instances are \AgdaName{Types.IND1}{renamingS}{renamingS} for session
+types, \AgdaName{Types.IND1}{renamingG}{renamingG} for heads,
+\AgdaName{Types.IND1}{renamingT}{renamingT} for payload types, and
+\AgdaName{Types.IND1}{renamingV}{renamingV} for branch vectors.
+
+We derive both weakening laws from equations on indices in
+\AgdaFile{Auxiliary.FinProperties}{Auxiliary.FinProperties}.
+The first law, \AgdaName{Types.IND1}{Renaming.weak-weak}{weak-weak},
+uses \AgdaName{Auxiliary.FinProperties}{punchIn-punchIn}{punchIn-punchIn}
+to exchange two insertions (\AgdaName{Data.Fin.Base}{punchIn}{punchIn}),
+adjusting the later position.
+The second law, \AgdaName{Types.IND1}{Renaming.weaken1-weaken}{weaken1-weaken},
+uses \AgdaMathName{Auxiliary.FinProperties}{\%E2\%86\%91\%CB\%A1-punchIn}{$\uparrow^\ell$\texttt{-punchIn}}
+to commute insertion with right extension
+(\AgdaMathName{Data.Fin.Base}{_\%E2\%86\%91\%CB\%A1_}{$\uparrow^\ell$}).
+Neither proof requires functional extensionality or further recursion over syntax.
+
+Substitution for the newest variable
+is \AgdaName{Types.IND1}{subst0}{subst0}; the canonical one-step unfolding
+operations are \AgdaName{Types.IND1}{unrollG}{unrollG} and
+\AgdaName{Types.IND1}{unroll}{unroll}, with closed observation through
+\AgdaName{Types.IND1}{unfold}{unfold}.
+
+All type representations include the arrow constructor \texttt{TFun}.
+Renaming and substitution traverse both its domain and its codomain.
+The embeddings between representations, the proofs of type equivalence,
+message closure, and congruence contexts also cover this constructor.
 
 \end{document}

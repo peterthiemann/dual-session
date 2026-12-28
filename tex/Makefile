@@ -25,11 +25,11 @@ $(AGDA_HEN_PDF): $(AGDA_HEN_SVG)
 agda-html:
 	rm -rf "$(AGDA_HTML_DIR)"
 	mkdir -p "$(AGDA_HTML_DIR)"
-	$(AGDA) --html --html-dir="$(AGDA_HTML_DIR)" -i "$(AGDA_SRC_DIR)" "$(AGDA_SRC_DIR)/DualStopAtMu.agda"
-	$(AGDA) --html --html-dir="$(AGDA_HTML_DIR)" -i "$(AGDA_SRC_DIR)" "$(AGDA_SRC_DIR)/Conversion.agda"
-	$(AGDA) --html --html-dir="$(AGDA_HTML_DIR)" -i "$(AGDA_SRC_DIR)" "$(AGDA_SRC_DIR)/StopDualSoundness.agda"
-	$(AGDA) --html --html-dir="$(AGDA_HTML_DIR)" -i "$(AGDA_SRC_DIR)" "$(AGDA_SRC_DIR)/ConversionStopDualSoundness.agda"
-	$(AGDA) --html --html-dir="$(AGDA_HTML_DIR)" -i "$(AGDA_SRC_DIR)" "$(AGDA_SRC_DIR)/Examples.agda"
+	$(AGDA) --safe --html --html-dir="$(AGDA_HTML_DIR)" -i "$(AGDA_SRC_DIR)" "$(AGDA_SRC_DIR)/LazyDuality.agda"
+	$(AGDA) --safe --html --html-dir="$(AGDA_HTML_DIR)" -i "$(AGDA_SRC_DIR)" "$(AGDA_SRC_DIR)/Conversion.agda"
+	$(AGDA) --safe --html --html-dir="$(AGDA_HTML_DIR)" -i "$(AGDA_SRC_DIR)" "$(AGDA_SRC_DIR)/LazyDualSoundness.agda"
+	$(AGDA) --safe --html --html-dir="$(AGDA_HTML_DIR)" -i "$(AGDA_SRC_DIR)" "$(AGDA_SRC_DIR)/ConversionLazyDualSoundness.agda"
+	$(AGDA) --safe --html --html-dir="$(AGDA_HTML_DIR)" -i "$(AGDA_SRC_DIR)" "$(AGDA_SRC_DIR)/Examples.agda"
 
 agda-html-zip: agda-html
 	rm -f "$(AGDA_HTML_ZIP)"

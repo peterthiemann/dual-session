@@ -23,7 +23,7 @@ submission artifact, distribute the PDF and this zip file together. Readers can
 unzip the archive next to the PDF; the links in the PDF then resolve into the
 unzipped `src/` directory.
 
-Guidelines checked against the PLACES 2026 CFP:
+Guidelines checked against the [PLACES 2027 CFP](https://places-workshop.github.io/2027/cfp):
 
 - Research papers use the EPTCS style.
 - Research papers have a maximum length of 8 pages.
