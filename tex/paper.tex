@@ -647,14 +647,6 @@ duality by the functional coinductive dual.  Statement (iv) says that the
 stopped operator denotes the same coinductive dual.
 
 %\FloatBarrier
-\section{Examples}
-\label{sec:examples}
-
-The module \AgdaFile{Examples}{Examples} collects communication examples
-and the counterexample to syntactic involution for duality by payload closure.
-
-
-
 \section{Mechanization}
 \label{sec:mechanization}
 
@@ -862,6 +854,7 @@ foundation for type-checking.
 
 \section{Mechanization Map}
 
+For the worked examples, see \AgdaFile{Examples}{Examples}.
 The current development consists of the following files:
 \begin{itemize}
 \item \AgdaFile{Types.Direction}{Direction}: send/receive
@@ -891,8 +884,9 @@ The current development consists of the following files:
   regular-tree behavior;
 \item \AgdaFile{MessageClosure}{MessageClosure}: translation from open
   recursive syntax to tail syntax with closed channel payloads;
-\item \AgdaFile{Examples}{Examples}: examples and counterexamples used by
-  the paper; and
+\item \AgdaFile{Examples}{Examples} collects communication examples,
+  the Bernardi--Hennessy type, and a proof that closing payloads before
+  dualizing can break syntactic involution; and
 \item \AgdaFile{Auxiliary.Extensionality}{Extensionality}: the
   functional extensionality postulate used by syntax-manipulation lemmas.
 \end{itemize}
